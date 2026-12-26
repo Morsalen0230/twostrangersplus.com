@@ -1859,7 +1859,7 @@
     playUiSound('msg');
     setChatControls();
     switchView('chat');
-    if (el.chatMsgInput) el.chatMsgInput.focus();
+    if (el.chatMsgInput && window.innerWidth > 860) el.chatMsgInput.focus();
   });
   socket.on('partner_reconnecting', () => {
     if (el.chatPeerSub) {
@@ -2463,14 +2463,9 @@
     document.documentElement.style.setProperty('--vvh', `${Math.round(h)}px`);
     document.documentElement.style.setProperty('--vvt', `${Math.round(topOff)}px`);
 
-    const isMobile = window.innerWidth <= 768;
-    const activeEl = document.activeElement;
-    const isTextFocused = Boolean(
-      activeEl && (activeEl.tagName === 'TEXTAREA' || (activeEl.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'color', 'range'].includes(activeEl.type)))
-    );
-    const heightShrank = baseViewportH - h > 110;
-    const kbOpen = isMobile && (heightShrank || (isTextFocused && document.body.classList.contains('in-chat-view')));
-    document.body.classList.toggle('keyboard-open', kbOpen);
+    const isMobile = window.innerWidth <= 860;
+    const heightShrank = baseViewportH - h > 120;
+    document.body.classList.toggle('keyboard-open', isMobile && heightShrank);
 
     if (document.body.classList.contains('in-chat-view')) {
       if (window.scrollY !== 0) window.scrollTo(0, 0);
@@ -2483,8 +2478,13 @@
   }
   window.addEventListener('resize', syncVisualViewport);
   document.addEventListener('focusin', (e) => {
-    if (window.innerWidth <= 768 && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
-      setTimeout(syncVisualViewport, 60);
+    if (window.innerWidth <= 860 && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      setTimeout(() => {
+        syncVisualViewport();
+        if (e.target.closest('.modal-body')) {
+          try { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {}
+        }
+      }, 120);
     }
   });
   document.addEventListener('focusout', () => {
