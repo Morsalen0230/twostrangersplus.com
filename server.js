@@ -93,12 +93,15 @@ function areFriends(userA, targetLower) {
   return Boolean(userA && Array.isArray(userA.friends) && userA.friends.some((f) => f.username.toLowerCase() === targetLower));
 }
 
-let appSettings = { requirePostApproval: true };
+let appSettings = { requirePostApproval: true, seedVersion: 0 };
 try {
   if (fs.existsSync(SETTINGS_FILE)) {
     const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
     if (saved && typeof saved.requirePostApproval === 'boolean') {
       appSettings.requirePostApproval = saved.requirePostApproval;
+    }
+    if (saved && typeof saved.seedVersion === 'number') {
+      appSettings.seedVersion = saved.seedVersion;
     }
   }
 } catch {}
@@ -270,184 +273,408 @@ function saveBansToDisk(sync = false) {
   } catch {}
 }
 
+const CURRENT_SEED_VERSION = 2;
+
 function createSeedPosts() {
   const now = Date.now();
+  const min = 60 * 1000;
   const hr = 3600 * 1000;
   return [
     {
+      id: 'mk1009',
+      category: '',
+      theme: 'indigo',
+      title: '',
+      body: 'মানুষ বলে বড় হলে স্বাধীনতা পাওয়া যায়। বড় হয়ে বুঝলাম—স্বাধীনতা মানে আসলে নিজের সব কষ্টের কথা বাসায় না জানিয়ে হাসিমুখে "সব ঠিক আছে আম্মু" বলা।',
+      authorTag: 'নামহীন · মিরপুর, ২৪',
+      pinned: false,
+      reactions: { heart: 194, hug: 128, insight: 46, wow: 9 },
+      comments: [
+        {
+          id: 'c201',
+          body: 'কথাটা কলিজায় গিয়ে লাগলো ভাই। মাস শেষে পকেটে ২০০ টাকা থাকলেও বাসায় ফোন দিলে বলি কোনো সমস্যা নেই।',
+          authorTag: 'মেস মেম্বার · ফার্মগেট',
+          createdAt: now - 6 * min
+        }
+      ],
+      views: 340,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 14 * min
+    },
+    {
+      id: 'mk1010',
+      category: 'campus',
+      theme: 'none',
+      title: 'ক্লাসের শেষ বেঞ্চের মেয়েটা আজও জানলো না',
+      body: 'ভার্সিটির চারটা বছর প্রতিদিন যার জন্য ১০ মিনিট আগে ক্লাসে গিয়ে বসতাম, আজ আমাদের ফেয়ারওয়েল হয়ে গেল অথচ একবারও সামনাসামনি বলা হলো না। গ্রুপ ছবি তোলার সময় ও পাশে দাঁড়িয়ে বলল, "ভালো থাকিস, যোগাযোগ রাখিস।" শুধু মাথা নাড়লাম। কিছু মানুষ বোধহয় না বলা গল্প হয়েই সুন্দর থাকে।',
+      authorTag: 'নামহীন · ঢাবি, ২৪',
+      pinned: false,
+      reactions: { heart: 168, hug: 89, insight: 31, wow: 14 },
+      comments: [
+        {
+          id: 'c202',
+          body: 'এখনো সময় শেষ হয়ে যায়নি ভাই! একটা সুন্দর মেসেজ দিয়ে অন্তত সত্যিটা জানিয়ে রাখুন, নাহলে ১০ বছর পরও আফসোস থাকবে।',
+          authorTag: 'নামহীন · ২৫',
+          createdAt: now - 19 * min
+        },
+        {
+          id: 'c203',
+          parentId: 'c202',
+          replyTo: 'নামহীন · ২৫',
+          body: 'একদম ঠিক বলেছেন। হ্যাঁ বা না যাই হোক, বুকের পাথরটা অন্তত নেমে যাবে।',
+          authorTag: 'সাদিয়া · ঢাকা',
+          createdAt: now - 9 * min
+        }
+      ],
+      views: 286,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 34 * min
+    },
+    {
+      id: 'mk1011',
+      category: 'advice',
+      theme: 'none',
+      title: 'বাসা থেকে বিয়ের চাপ দিচ্ছে, কিন্তু আমি এখনো প্রস্তুত না',
+      body: 'বয়স ২৬ হতেই আত্মীয়স্বজনের যেন একটাই প্রশ্ন—বিয়ে কবে? সবে একটা ছোট চাকরিতে ঢুকেছি, নিজের পায়ে ঠিকমতো দাঁড়াতেই আরও ২ বছর লাগবে। এদিকে আম্মু প্রায়ই বায়োডাটা দেখায় আর না করলে মন খারাপ করে। বাসায় কীভাবে শান্তভাবে বোঝাবো যে আমি এখন এই দায়িত্ব নিতে প্রস্তুত না?',
+      authorTag: 'নামহীন · উত্তরা, ২৬',
+      pinned: false,
+      reactions: { heart: 92, hug: 74, insight: 58, wow: 8 },
+      comments: [
+        {
+          id: 'c204',
+          body: 'আম্মুকে একদিন একা বসিয়ে আপনার আগামী ২ বছরের ফিন্যান্সিয়াল প্ল্যানটা খুলে বলুন। রাগ না করে একটা নির্দিষ্ট সময় চেয়ে নিলে মা-বাবা ঠিকই বোঝেন।',
+          authorTag: 'একজন বড় বোন',
+          createdAt: now - 25 * min
+        }
+      ],
+      views: 245,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 52 * min
+    },
+    {
       id: 'mk1001',
       category: 'love',
-      theme: 'warm',
+      theme: 'none',
       title: '৩ বছর পরও তার কথা মনে পড়ে',
       body: 'সবাই ভাবে আমি মুভ অন করে ফেলেছি, হাসিখুশি থাকি। কিন্তু রাত ২টায় যখন চারপাশ শান্ত হয়ে যায়, তখনো পুরনো চ্যাটগুলোর কথা মনে পড়ে। কাউকে বলতে পারি না কারণ বন্ধুরা হাসাহাসি করে। সত্যিই কি প্রথম ভালোবাসা কখনো ভোলা যায়?',
       authorTag: 'নামহীন · ঢাকা, ২৩',
       pinned: true,
-      reactions: { heart: 142, hug: 98, insight: 24, wow: 11 },
+      reactions: { heart: 242, hug: 148, insight: 39, wow: 15 },
       comments: [
         {
           id: 'c101',
           body: 'সময় লাগবে ভাই, কিন্তু একদিন হঠাৎ দেখবেন মনে পড়লেও আর আগের মতো কষ্ট হচ্ছে না। নিজেকে ব্যস্ত রাখুন, আপনি পারবেন।',
           authorTag: 'একজন শুভাকাঙ্ক্ষী',
-          createdAt: now - 3 * hr
+          createdAt: now - 75 * min
         },
         {
           id: 'c102',
           body: 'ভোলা যায় না, শুধু স্মৃতিটাকে সাথে নিয়ে সামনে এগোতে শিখে যেতে হয়। ভালো থাকবেন।',
           authorTag: 'নামহীন · চট্টগ্রাম',
-          createdAt: now - 1.5 * hr
+          createdAt: now - 40 * min
         }
       ],
-      views: 418,
+      views: 618,
       reports: 0,
       hidden: false,
-      createdAt: now - 5 * hr
+      createdAt: now - 1.6 * hr
+    },
+    {
+      id: 'mk1012',
+      category: 'family',
+      theme: 'emerald',
+      title: '',
+      body: 'আজ প্রথম নিজের টিউশনির জমানো টাকা দিয়ে বাবাকে একটা পাঞ্জাবি কিনে দিলাম। বাবা মুখে তেমন কিছু বলেননি, শুধু আলমারিতে রাখার সময় পাঞ্জাবিটায় হাত বুলিয়ে হাসছিলেন—দূর থেকে দেখে চোখ ভিজে গেল।',
+      authorTag: 'নামহীন · চট্টগ্রাম, ২১',
+      pinned: false,
+      reactions: { heart: 386, hug: 142, insight: 64, wow: 27 },
+      comments: [
+        {
+          id: 'c205',
+          body: 'পৃথিবীর সবচেয়ে সুন্দর অনুভূতির একটা! বাবারা মুখে ভালোবাসি বলতে পারেন না, কিন্তু মনে মনে আজ উনি সবচেয়ে গর্বিত বাবা।',
+          authorTag: 'তানভীর · ঢাকা',
+          createdAt: now - 1.2 * hr
+        }
+      ],
+      views: 710,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 2.4 * hr
     },
     {
       id: 'mk1002',
       category: 'family',
-      theme: 'paper',
+      theme: 'none',
       title: 'মধ্যবিত্ত পরিবারের বড় ছেলের চাপ',
       body: 'গ্র্যাজুয়েশন শেষ হয়েছে ৮ মাস হলো। এখনো ভালো চাকরি পাইনি। বাসায় কেউ কিছু বলে না, কিন্তু বাবার মুখের দিকে তাকালে নিজের ভেতরটা ভেঙে যায়। মাঝে মাঝে মনে হয় সব ছেড়ে কোথাও হারিয়ে যাই। যারা এই ফেজ পার করে এসেছেন, কীভাবে ধৈর্য ধরেছিলেন?',
       authorTag: 'বড় ছেলে · রাজশাহী',
       pinned: false,
-      reactions: { heart: 215, hug: 184, insight: 41, wow: 9 },
+      reactions: { heart: 265, hug: 204, insight: 53, wow: 11 },
       comments: [
         {
           id: 'c103',
           body: 'আমি দেড় বছর বেকার ছিলাম, এখন আলহামদুলিল্লাহ ভালো জায়গায় আছি। হাল ছাড়বেন না, প্রতিদিন ১% হলেও নিজের স্কিল বাড়ান। এই কঠিন সময়টাই একদিন আপনার সবচেয়ে বড় শক্তি হবে।',
           authorTag: 'নামহীন · ঢাকা, ২৭',
-          createdAt: now - 4 * hr
-        }
-      ],
-      views: 590,
-      reports: 0,
-      hidden: false,
-      createdAt: now - 7 * hr
-    },
-    {
-      id: 'mk1003',
-      category: 'campus',
-      theme: 'sky',
-      title: 'ভার্সিটিতে এত মানুষ, তবুও একা লাগে',
-      body: 'সেকেন্ড ইয়ারে পড়ি। ক্লাসে সবার সাথে কথা হয়, কিন্তু দিন শেষে মন খুলে কথা বলার মতো একজনও নেই। সবার আলাদা আলাদা গ্রুপ আছে, আমি যেন কোথাও ফিট হই না। ভার্সিটি লাইফ কি সবার জন্যই এমন?',
-      authorTag: 'ক্যাম্পাস · ২২',
-      pinned: false,
-      reactions: { heart: 88, hug: 112, insight: 19, wow: 6 },
-      comments: [
-        {
-          id: 'c104',
-          body: 'একদম একা নন! আমারও প্রথম ২ বছর এমনই ছিল। একটা ক্লাব বা লাইব্রেরি স্টাডি গ্রুপে জয়েন করুন, দেখবেন ২-৩ জন সত্যিকারের বন্ধু হয়ে যাবে।',
-          authorTag: 'সিনিয়র আপু',
           createdAt: now - 2 * hr
         }
       ],
-      views: 312,
+      views: 690,
       reports: 0,
       hidden: false,
-      createdAt: now - 9 * hr
-    },
-    {
-      id: 'mk1004',
-      category: 'advice',
-      theme: 'mint',
-      title: 'বেস্ট ফ্রেন্ডের প্রতি অনুভূতি—বলবো নাকি লুকিয়ে রাখবো?',
-      body: 'গত ২ বছর ধরে আমার সবচেয়ে কাছের বন্ধুর প্রতি অন্যরকম অনুভূতি কাজ করছে। ও আমাকে খুব বিশ্বাস করে। ভয় লাগছে যদি বলে ফেলি আর ও না করে দেয়, তাহলে আমাদের এত সুন্দর বন্ধুত্বটাও নষ্ট হয়ে যাবে। কী করা উচিত?',
-      authorTag: 'নামহীন · সিলেট',
-      pinned: false,
-      reactions: { heart: 96, hug: 44, insight: 63, wow: 21 },
-      comments: [
-        {
-          id: 'c105',
-          body: 'না বললে সারাজীবন আফসোস থেকে যাবে। শান্তভাবে ওকে বলুন এবং এটাও জানান যে উত্তর যাই হোক, আপনি ওর সিদ্ধান্তকে সম্মান করবেন।',
-          authorTag: 'নামহীন · খুলনা',
-          createdAt: now - 6 * hr
-        }
-      ],
-      views: 425,
-      reports: 0,
-      hidden: false,
-      createdAt: now - 11 * hr
+      createdAt: now - 3.3 * hr
     },
     {
       id: 'mk1005',
       category: 'secret',
-      theme: 'night',
+      theme: 'none',
       title: 'রাত জাগার আসল কারণ',
       body: 'বাসার সবাই ভাবে আমি রাত জেগে ফোন চালাই বা গেম খেলি। আসলে সারা দিন সবার প্রত্যাশা মেটাতে মেটাতে ক্লান্ত হয়ে যাই—রাত ১২টার পরের সময়টুকুই একমাত্র সময় যখন কেউ কিছু চায় না, আর আমি নিজের মতো করে নিঃশ্বাস নিতে পারি।',
       authorTag: 'নাইট আউল · ২৪',
       pinned: false,
-      reactions: { heart: 310, hug: 165, insight: 89, wow: 18 },
+      reactions: { heart: 318, hug: 171, insight: 92, wow: 19 },
       comments: [
         {
           id: 'c106',
           body: 'এই কথাটা যেন আমার মনের ভেতর থেকে তুলে এনে লিখলেন! একে "Revenge Bedtime Procrastination" বলে।',
           authorTag: 'নামহীন · ঢাকা',
+          createdAt: now - 2.5 * hr
+        }
+      ],
+      views: 812,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 4.2 * hr
+    },
+    {
+      id: 'mk1013',
+      category: 'secret',
+      theme: 'none',
+      title: 'অচেনা একজনের সাথে রাতের ২ ঘণ্টার কথা',
+      body: 'কাল রাতে মনটা ভীষণ খারাপ ছিল, র‍্যান্ডম চ্যাটে ঢুকে একজনের সাথে পরিচয় হলো। তার নামও জানি না, চেহারাও দেখিনি—অথচ গত দুই বছরে আমার কোনো কাছের বন্ধুও এত মনোযোগ দিয়ে আমার কথা শোনেনি। মাঝে মাঝে অচেনা মানুষই সবচেয়ে ভালো শ্রোতা হয়।',
+      authorTag: 'রাতের পথিক · ঢাকা',
+      pinned: false,
+      reactions: { heart: 176, hug: 93, insight: 67, wow: 16 },
+      comments: [
+        {
+          id: 'c206',
+          body: 'কারণ অচেনা মানুষ আপনাকে জাজ করে না। এই জন্যই এমন জায়গা মাঝে মাঝে বড্ড দরকার হয়।',
+          authorTag: 'নামহীন · ২৩',
+          createdAt: now - 3.8 * hr
+        }
+      ],
+      views: 465,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 5.5 * hr
+    },
+    {
+      id: 'mk1014',
+      category: 'advice',
+      theme: 'none',
+      title: 'ক্লোজ ফ্রেন্ড টাকা ধার নিয়ে এখন মেসেজ সিন করে না',
+      body: 'খুব বিপদে পড়েছিল দেখে নিজের জমানো ৮ হাজার টাকা ধার দিয়েছিলাম ৪ মাস আগে। বলেছিল পরের মাসেই দিয়ে দেবে। এখন দেখি রেস্টুরেন্টে খেতে যায়, ঘুরতে গিয়ে স্টোরি দেয়, অথচ আমার মেসেজ সিনই করে না। বন্ধুত্ব নষ্ট না করে টাকাটা কীভাবে ফেরত চাইবো?',
+      authorTag: 'নামহীন · সিলেট, ২৫',
+      pinned: false,
+      reactions: { heart: 112, hug: 86, insight: 79, wow: 34 },
+      comments: [
+        {
+          id: 'c207',
+          body: 'মেসেজ না দিয়ে সরাসরি কল দিন। বলুন আপনার নিজের জরুরি প্রয়োজন, অন্তত দুই কিস্তিতে এই সপ্তাহে আর পরের সপ্তাহে পাঠিয়ে দিতে। যে সিন করে না সে এমনিতেই বন্ধুত্বের দাম দিচ্ছে না।',
+          authorTag: 'অভিজ্ঞ একজন',
           createdAt: now - 5 * hr
         }
       ],
-      views: 742,
+      views: 520,
       reports: 0,
       hidden: false,
-      createdAt: now - 14 * hr
+      createdAt: now - 6.8 * hr
+    },
+    {
+      id: 'mk1003',
+      category: 'campus',
+      theme: 'none',
+      title: 'ভার্সিটিতে এত মানুষ, তবুও একা লাগে',
+      body: 'সেকেন্ড ইয়ারে পড়ি। ক্লাসে সবার সাথে কথা হয়, কিন্তু দিন শেষে মন খুলে কথা বলার মতো একজনও নেই। সবার আলাদা আলাদা গ্রুপ আছে, আমি যেন কোথাও ফিট হই না। ভার্সিটি লাইফ কি সবার জন্যই এমন?',
+      authorTag: 'ক্যাম্পাস · ২২',
+      pinned: false,
+      reactions: { heart: 124, hug: 138, insight: 29, wow: 8 },
+      comments: [
+        {
+          id: 'c104',
+          body: 'একদম একা নন! আমারও প্রথম ২ বছর এমনই ছিল। একটা ক্লাব বা লাইব্রেরি স্টাডি গ্রুপে জয়েন করুন, দেখবেন ২-৩ জন সত্যিকারের বন্ধু হয়ে যাবে।',
+          authorTag: 'সিনিয়র আপু',
+          createdAt: now - 6 * hr
+        }
+      ],
+      views: 412,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 8.2 * hr
+    },
+    {
+      id: 'mk1015',
+      category: '',
+      theme: 'crimson',
+      title: '',
+      body: 'সবাই শুধু রেজাল্ট আর সাকসেস দেখে, কিন্তু এই পর্যন্ত আসতে কয়টা রাত একা বালিশ ভিজিয়ে নিজেকে সামলাতে হয়েছে—সেই হিসাব কেউ রাখে না।',
+      authorTag: 'নামহীন · ২২',
+      pinned: false,
+      reactions: { heart: 274, hug: 156, insight: 51, wow: 12 },
+      comments: [],
+      views: 538,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 9.6 * hr
+    },
+    {
+      id: 'mk1004',
+      category: 'advice',
+      theme: 'none',
+      title: 'বেস্ট ফ্রেন্ডের প্রতি অনুভূতি—বলবো নাকি লুকিয়ে রাখবো?',
+      body: 'গত ২ বছর ধরে আমার সবচেয়ে কাছের বন্ধুর প্রতি অন্যরকম অনুভূতি কাজ করছে। ও আমাকে খুব বিশ্বাস করে। ভয় লাগছে যদি বলে ফেলি আর ও না করে দেয়, তাহলে আমাদের এত সুন্দর বন্ধুত্বটাও নষ্ট হয়ে যাবে। কী করা উচিত?',
+      authorTag: 'নামহীন · খুলনা',
+      pinned: false,
+      reactions: { heart: 136, hug: 64, insight: 73, wow: 24 },
+      comments: [
+        {
+          id: 'c105',
+          body: 'না বললে সারাজীবন আফসোস থেকে যাবে। শান্তভাবে ওকে বলুন এবং এটাও জানান যে উত্তর যাই হোক, আপনি ওর সিদ্ধান্তকে সম্মান করবেন।',
+          authorTag: 'নামহীন · ঢাকা',
+          createdAt: now - 7.5 * hr
+        }
+      ],
+      views: 485,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 11.4 * hr
+    },
+    {
+      id: 'mk1016',
+      category: 'family',
+      theme: 'none',
+      title: 'মায়ের হাতের খাবারের দাম মেসে না আসলে বোঝা যায় না',
+      body: 'বাসায় থাকতে তরকারিতে একটু লবণ কম হলেই মুখ গোমড়া করতাম। আজ ৪ মাস ঢাকার মেসে থেকে বুঝি—মায়ের হাতের সাধারণ ডাল-ভাত আর আলুভর্তাও অমৃত ছিল। শুক্রবার বাসায় যাওয়ার টিকিট কেটেছি, শুধু আম্মুর হাতের রান্না খাবো বলে।',
+      authorTag: 'মেস লাইফ · ধানমন্ডি',
+      pinned: false,
+      reactions: { heart: 295, hug: 118, insight: 44, wow: 9 },
+      comments: [
+        {
+          id: 'c208',
+          body: 'বাড়ি যাওয়ার আগের রাতের আনন্দটাই অন্যরকম ভাই! নিরাপদে যান।',
+          authorTag: 'প্রবাসী ছাত্র · ময়মনসিংহ',
+          createdAt: now - 10 * hr
+        }
+      ],
+      views: 560,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 13.8 * hr
     },
     {
       id: 'mk1006',
       category: 'advice',
-      theme: 'rose',
+      theme: 'none',
       title: 'ক্যারিয়ার নাকি ভালোবাসা—কোনটা বেছে নেবো?',
       body: 'বিদেশে মাস্টার্স করার জন্য ফুল স্কলারশিপ পেয়েছি, যা আমার ছোটবেলার স্বপ্ন। কিন্তু আমার পার্টনার চায় আমি দেশেই থাকি, লং ডিস্ট্যান্সে ও রাজি না। মন আর মস্তিষ্কের মাঝে আটকে গেছি। আপনারা আমার জায়গায় হলে কী করতেন?',
       authorTag: 'নামহীন · ২৫',
       pinned: false,
-      reactions: { heart: 77, hug: 52, insight: 104, wow: 33 },
+      reactions: { heart: 107, hug: 62, insight: 124, wow: 35 },
       comments: [
         {
           id: 'c107',
           body: 'যে আপনাকে সত্যিই ভালোবাসে, সে আপনার স্বপ্নের পথে বাধা হবে না—বরং পাশে দাঁড়াবে। স্কলারশিপ ছাড়বেন না।',
           authorTag: 'একজন বড় ভাই',
-          createdAt: now - 8 * hr
+          createdAt: now - 12 * hr
         }
       ],
-      views: 389,
+      views: 498,
       reports: 0,
       hidden: false,
-      createdAt: now - 18 * hr
+      createdAt: now - 16.5 * hr
+    },
+    {
+      id: 'mk1017',
+      category: 'secret',
+      theme: 'ocean',
+      title: '',
+      body: 'Sometimes all you really need at 1 AM is one kind stranger who listens without trying to fix or judge your whole life.',
+      authorTag: 'Night Listener · Dhaka',
+      pinned: false,
+      reactions: { heart: 212, hug: 109, insight: 68, wow: 14 },
+      comments: [
+        {
+          id: 'c209',
+          body: '100% true. Being heard without judgment is rare these days.',
+          authorTag: 'Stranger · Gulshan',
+          createdAt: now - 15 * hr
+        }
+      ],
+      views: 445,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 19.2 * hr
     },
     {
       id: 'mk1007',
       category: 'campus',
-      theme: 'paper',
+      theme: 'none',
       title: 'শেষ ক্লাসের দিনটা খুব মিস করি',
       body: 'কর্পোরেট অফিসে সকাল ৯টা থেকে সন্ধ্যা ৭টা পর্যন্ত কাজ করতে করতে আজ হঠাৎ ভার্সিটির টং-এর চা আর বন্ধুদের সাথে বৃষ্টিতে ভেজার কথা মনে পড়ে গেল। তখন ভাবতাম কবে পড়াশোনা শেষ হবে, আর এখন মনে হয় ওই দিনগুলোই জীবনের সেরা সময় ছিল।',
       authorTag: 'এক্স-স্টুডেন্ট · ২৬',
       pinned: false,
-      reactions: { heart: 164, hug: 71, insight: 48, wow: 14 },
+      reactions: { heart: 184, hug: 81, insight: 52, wow: 14 },
       comments: [],
-      views: 295,
+      views: 375,
       reports: 0,
       hidden: false,
-      createdAt: now - 22 * hr
+      createdAt: now - 22.5 * hr
+    },
+    {
+      id: 'mk1018',
+      category: 'love',
+      theme: 'none',
+      title: 'ব্লক লিস্ট খুলে প্রোফাইল দেখাটা কি দুর্বলতা?',
+      body: 'প্রায় ৮ মাস হয়ে গেল আমাদের কোনো কথা হয় না। তবুও মাসে এক-দুইবার দূর থেকে শুধু দেখে আসি ও ভালো আছে কি না। মেসেজ দিই না, বিরক্তও করি না—ওর হাসিখুশি ছবি দেখলে একধরনের অদ্ভুত শান্তি লাগে।',
+      authorTag: 'নামহীন · বরিশাল, ২৩',
+      pinned: false,
+      reactions: { heart: 158, hug: 114, insight: 37, wow: 19 },
+      comments: [
+        {
+          id: 'c210',
+          body: 'এটা দুর্বলতা না, এটা নিঃস্বার্থ মায়া। তবে নিজের ভালোর জন্য ধীরে ধীরে এই অভ্যাসটা কমানোর চেষ্টা করুন, নাহলে নতুন করে শুরু করতে কষ্ট হবে।',
+          authorTag: 'নামহীন · ২৪',
+          createdAt: now - 24 * hr
+        }
+      ],
+      views: 410,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 29 * hr
     },
     {
       id: 'mk1008',
       category: 'secret',
-      theme: 'warm',
+      theme: 'none',
       title: 'Still proud of surviving this year quietly',
       body: 'Nobody around me knows how close I came to giving up on my studies and myself a few months ago. I never posted about it on social media, never told my parents. Today I passed my finals and bought myself a cup of tea alone. Just wanted to tell someone—I made it.',
       authorTag: 'Anonymous · Dhaka',
       pinned: false,
-      reactions: { heart: 248, hug: 139, insight: 57, wow: 22 },
+      reactions: { heart: 268, hug: 149, insight: 63, wow: 24 },
       comments: [
         {
           id: 'c108',
           body: 'So proud of you stranger! Quiet victories are the strongest ones. Keep going!',
           authorTag: 'Anonymous',
-          createdAt: now - 10 * hr
+          createdAt: now - 30 * hr
         }
       ],
-      views: 510,
+      views: 610,
       reports: 0,
       hidden: false,
-      createdAt: now - 26 * hr
+      createdAt: now - 38 * hr
     }
   ];
 }
@@ -461,14 +688,43 @@ try {
       posts = saved;
     } else {
       posts = createSeedPosts();
+      appSettings.seedVersion = CURRENT_SEED_VERSION;
+      saveSettingsToDisk(true);
       postsDirty = true;
     }
   } else {
     posts = createSeedPosts();
+    appSettings.seedVersion = CURRENT_SEED_VERSION;
+    saveSettingsToDisk(true);
     postsDirty = true;
   }
 } catch {
   posts = createSeedPosts();
+  appSettings.seedVersion = CURRENT_SEED_VERSION;
+  saveSettingsToDisk(true);
+  postsDirty = true;
+}
+
+// One-time non-destructive seed upgrade so live servers get the 18 fresh demo stories while keeping all real user posts/comments
+if (appSettings.seedVersion < CURRENT_SEED_VERSION) {
+  const freshSeeds = createSeedPosts();
+  const existingById = new Map(posts.map((p) => [p.id, p]));
+  const userPosts = posts.filter((p) => p && !/^mk10\d{2}$/.test(String(p.id || '')));
+  const upgradedSeeds = freshSeeds.map((seed) => {
+    const old = existingById.get(seed.id);
+    if (!old) return seed;
+    const seedCmtIds = new Set((seed.comments || []).map((c) => c.id));
+    const extraUserCmts = (Array.isArray(old.comments) ? old.comments : []).filter((c) => c && !seedCmtIds.has(c.id));
+    return {
+      ...seed,
+      pinned: typeof old.pinned === 'boolean' ? old.pinned : seed.pinned,
+      hidden: Boolean(old.hidden),
+      comments: [...(seed.comments || []), ...extraUserCmts]
+    };
+  });
+  posts = [...userPosts, ...upgradedSeeds];
+  appSettings.seedVersion = CURRENT_SEED_VERSION;
+  saveSettingsToDisk(true);
   postsDirty = true;
 }
 
@@ -591,6 +847,7 @@ function toPublicPost(p, includeComments = false) {
     title: p.title || '',
     body: p.body,
     authorTag: p.authorTag || 'নামহীন',
+    isVerifiedAuthor: Boolean(p.isVerifiedAuthor),
     pinned: Boolean(p.pinned),
     reactions: {
       heart: Number(p.reactions && p.reactions.heart) || 0,
@@ -1079,6 +1336,21 @@ app.post('/api/admin/unban', (req, res) => {
 app.get('/api/admin/bans', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   return res.json({ ok: true, bans: Array.from(bannedIps.values()) });
+});
+
+app.post('/api/admin/pin', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const newPin = String((req.body && req.body.newPin) || '').trim();
+  if (newPin.length < 6 || newPin.length > 64) {
+    return res.status(400).json({ error: 'নতুন পিন/পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে (Min 6 characters).' });
+  }
+  currentAdminPin = newPin;
+  try {
+    fs.writeFileSync(ADMIN_PIN_FILE, JSON.stringify({ pin: currentAdminPin, updatedAt: Date.now() }), 'utf8');
+  } catch {
+    return res.status(500).json({ error: 'Failed to save new PIN to disk.' });
+  }
+  return res.json({ ok: true });
 });
 
 // ============================================================

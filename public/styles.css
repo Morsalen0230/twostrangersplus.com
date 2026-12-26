@@ -66,8 +66,16 @@ a:hover { text-decoration: underline; }
 .btn-ico { width: 16px; height: 16px; flex-shrink: 0; display: block; }
 
 @keyframes sheetUp {
-  from { opacity: 0; transform: translateY(18px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 22px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes mobileSheetUp {
+  from { transform: translate3d(0, 100%, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes backdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* ---------- Minimalist Sticky Topbar ---------- */
@@ -255,16 +263,18 @@ a:hover { text-decoration: underline; }
 .pwa-banner-inner {
   max-width: 960px;
   margin: 0 auto;
-  padding: 7px 16px;
+  padding: 5px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
-.pwa-banner-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.pwa-banner-left img { width: 24px; height: 24px; border-radius: 6px; }
-.pwa-banner-left strong { display: block; font-size: 0.82rem; font-weight: 600; color: var(--heading); line-height: 1.2; }
-.pwa-banner-left span { display: block; font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pwa-banner-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pwa-banner-left img { width: 22px; height: 22px; border-radius: 6px; flex-shrink: 0; }
+.pwa-banner-left strong { display: block; font-size: 0.78rem; font-weight: 700; color: var(--heading); line-height: 1.22; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pwa-banner-left span { display: block; font-size: 0.71rem; font-weight: 600; color: var(--accent-text); line-height: 1.22; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pwa-banner-right .btn-primary.sm { height: 27px; padding: 0 11px; font-size: 0.75rem; }
+.pwa-banner-right .modal-close { width: 24px; height: 24px; font-size: 1rem; }
 .pwa-banner-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 /* ---------- Main 2-Column Editorial Layout ---------- */
@@ -679,20 +689,27 @@ a:hover { text-decoration: underline; }
 .textarea-input.bg-amber::placeholder, .textarea-input.bg-slate::placeholder,
 .textarea-input.bg-custom::placeholder { color: rgba(255, 255, 255, 0.72); }
 
-/* Detail Surface & Write Composer Theme Preview */
-.detail-story-surface { border-radius: 10px; border: 1px solid var(--border); padding: 14px 16px; background: var(--surface-hover); }
-.detail-story-surface.theme-warm  { border-left: 3px solid #d97706; }
-.detail-story-surface.theme-mint  { border-left: 3px solid #059669; }
-.detail-story-surface.theme-rose  { border-left: 3px solid #e11d48; }
-.detail-story-surface.theme-sky   { border-left: 3px solid #2563eb; }
-.detail-story-surface.theme-night { background: #111113; border-color: #27272a; color: #f4f4f5; }
-.detail-story-surface.theme-night .detail-title { color: #fafafa; }
-.detail-story-surface.theme-night .detail-body { color: #e4e4e7; }
-.detail-story-surface.theme-night .detail-meta { color: #a1a1aa; }
-
-.textarea-input.theme-night,
-.textarea-input.theme-night:focus { background: #111113; color: #fafafa; border-color: #3f3f46; }
-.textarea-input.theme-night::placeholder { color: #a1a1aa; }
+/* Detail Surface — 100% consistent with Main Wall card styling */
+.detail-story-surface { border-radius: 12px; border: 1px solid var(--border); padding: 15px 16px; background: var(--surface-hover); }
+.detail-story-surface.colored-detail {
+  border: none;
+  border-radius: 14px;
+  padding: 22px 18px;
+  text-align: center;
+}
+.detail-story-surface.colored-detail .detail-title,
+.detail-story-surface.colored-detail .detail-body {
+  color: inherit;
+}
+.detail-story-surface.colored-detail .detail-body {
+  font-weight: 600;
+  font-size: 1.03rem;
+}
+.detail-story-surface.colored-detail .detail-meta {
+  color: inherit;
+  opacity: 0.84;
+  justify-content: center;
+}
 
 /* ---------- Chat & Friends Views ---------- */
 .gate-card {
@@ -1255,6 +1272,9 @@ body.in-chat-view .chat-shell {
 }
 .detail-card { max-width: 580px; }
 .story-modal-card { max-width: 440px; }
+.story-author-row { width: 100%; }
+.story-author-row .text-input { text-align: center; font-weight: 600; }
+.story-author-row .text-input[readonly] { opacity: 0.7; cursor: not-allowed; }
 .modal-head {
   padding: 13px 16px;
   border-bottom: 1px solid var(--border);
@@ -1647,8 +1667,9 @@ body.in-chat-view .chat-shell {
   .btn-install span { display: none; }
   .btn-install { width: 32px; padding: 0; justify-content: center; }
   .header-actions { gap: 4px; }
-  .pwa-banner-inner { padding: 6px 12px; }
-  .pwa-banner-left span { display: none; }
+  .pwa-banner-inner { padding: 5px 10px; gap: 6px; }
+  .pwa-banner-left strong { font-size: 0.75rem; }
+  .pwa-banner-left span { display: block; font-size: 0.69rem; }
 
   .compose-bar { padding: 12px 14px; gap: 10px; }
   .compose-prompt { font-size: 0.9rem; }
@@ -1662,8 +1683,8 @@ body.in-chat-view .chat-shell {
   .react-btn .react-lbl { display: none; }
   .card-act-btn { height: 30px; padding: 0 9px; font-size: 0.76rem; }
 
-  /* Native Bottom-Sheet Modals */
-  .modal-overlay { padding: 0; align-items: flex-end; }
+  /* Native 60fps Bottom-Sheet Modals */
+  .modal-overlay { padding: 0; align-items: flex-end; animation: backdropFade 0.18s ease-out; }
   .modal-card {
     max-width: 100%;
     max-height: calc(var(--vvh, 100dvh) - 10px);
@@ -1672,6 +1693,8 @@ body.in-chat-view .chat-shell {
     border-right: none;
     border-bottom: none;
     padding-bottom: 0;
+    animation: mobileSheetUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
   }
   .modal-card::before {
     content: '';

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>Two Strangers+ · Admin Control</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=22" />
+  <link rel="stylesheet" href="/styles.css?v=27" />
   <style>
     .adm-shell { max-width: 980px; margin: 24px auto; padding: 0 16px 48px; }
     .adm-card { background: var(--card); border: 1px solid var(--border-strong); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
@@ -50,11 +50,25 @@
           <h1 style="font-size:1.25rem;color:var(--heading);">Two Strangers+ · Admin Control</h1>
           <p style="font-size:0.78rem;color:var(--muted);" id="serverMeta">—</p>
         </div>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="openChangePinBtn" class="adm-btn">Change Password</button>
           <button type="button" id="refreshBtn" class="adm-btn">Refresh</button>
           <button type="button" id="lockBtn" class="adm-btn danger">Lock</button>
         </div>
       </div>
+
+      <form id="changePinForm" class="adm-toggle-bar hidden" style="align-items:center;" autocomplete="off">
+        <div style="flex:1;min-width:200px;">
+          <strong style="color:var(--heading);font-size:0.9rem;">Change Admin PIN / Password</strong>
+          <div style="font-size:0.76rem;color:var(--muted);" id="changePinMsg">কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড/পিন দিন (সার্ভারে সেভ থাকবে)।</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="password" id="newAdminPinInput" class="text-input sm" minlength="6" maxlength="64" placeholder="New PIN / Password (min 6)" required style="width:190px;" />
+          <input type="password" id="confirmAdminPinInput" class="text-input sm" minlength="6" maxlength="64" placeholder="Confirm Password" required style="width:165px;" />
+          <button type="submit" class="adm-btn approve">Save Password</button>
+          <button type="button" id="cancelChangePinBtn" class="adm-btn">Cancel</button>
+        </div>
+      </form>
 
       <div class="adm-grid">
         <div class="adm-stat"><span>Pending Approval</span><strong id="stPending" style="color:#fbbf24;">0</strong></div>
@@ -220,6 +234,46 @@
       });
       $('refreshBtn').addEventListener('click', loadAll);
       $('lockBtn').addEventListener('click', () => { sessionStorage.removeItem('mk_admin_pin'); location.reload(); });
+      $('openChangePinBtn').addEventListener('click', () => {
+        $('changePinForm').classList.toggle('hidden');
+        if (!$('changePinForm').classList.contains('hidden')) $('newAdminPinInput').focus();
+      });
+      $('cancelChangePinBtn').addEventListener('click', () => {
+        $('changePinForm').reset();
+        $('changePinForm').classList.add('hidden');
+      });
+      $('changePinForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const p1 = $('newAdminPinInput').value.trim();
+        const p2 = $('confirmAdminPinInput').value.trim();
+        const msgEl = $('changePinMsg');
+        if (p1.length < 6) {
+          msgEl.style.color = '#f87171';
+          msgEl.textContent = 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন!';
+          return;
+        }
+        if (p1 !== p2) {
+          msgEl.style.color = '#f87171';
+          msgEl.textContent = 'দুই বক্সের পাসওয়ার্ড মেলেনি!';
+          return;
+        }
+        const res = await api('/api/admin/pin', { method: 'POST', body: JSON.stringify({ newPin: p1 }) });
+        if (res && res.ok) {
+          pin = p1;
+          sessionStorage.setItem('mk_admin_pin', pin);
+          $('changePinForm').reset();
+          msgEl.style.color = '#34d399';
+          msgEl.textContent = 'পাসওয়ার্ড সফলভাবে পরিবর্তন ও সেভ হয়েছে!';
+          setTimeout(() => {
+            $('changePinForm').classList.add('hidden');
+            msgEl.style.color = 'var(--muted)';
+            msgEl.textContent = 'কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড/পিন দিন (সার্ভারে সেভ থাকবে)।';
+          }, 1600);
+        } else {
+          msgEl.style.color = '#f87171';
+          msgEl.textContent = (res && res.error) || 'Failed to update password.';
+        }
+      });
       $('admSearch').addEventListener('input', () => loadAll());
       document.querySelectorAll('[data-filter]').forEach((b) => {
         b.addEventListener('click', () => {

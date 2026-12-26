@@ -16,8 +16,8 @@
       navFriends: 'বন্ধু',
       installApp: 'Install App',
       installNow: 'ইনস্টল',
-      pwaBannerTitle: 'ফোনে Two Strangers+ অ্যাপ ইনস্টল করুন',
-      pwaBannerSub: 'মাত্র ৬০ KB · সুপার ফাস্ট · এক ক্লিকে হোমস্ক্রিন থেকে ওপেন করুন',
+      pwaBannerTitle: 'Two Strangers+ অ্যাপ ইনস্টল করুন',
+      pwaBannerSub: 'সাইজ মাত্র ৬০ কেবি · ফোনে জায়গা নেয় না',
       loginBtn: 'লগইন',
       logoutBtn: 'লগআউট',
       loginOrSignup: 'লগইন / একাউন্ট খুলুন',
@@ -109,7 +109,7 @@
       installApp: 'Install App',
       installNow: 'Install',
       pwaBannerTitle: 'Install Two Strangers+ App',
-      pwaBannerSub: 'Under 60 KB · Super fast · Launch from your home screen',
+      pwaBannerSub: 'Only 60 KB · Takes almost no phone storage',
       loginBtn: 'Sign in',
       logoutBtn: 'Sign out',
       loginOrSignup: 'Sign in / Sign up',
@@ -430,6 +430,7 @@
     closeStoryModalBtn: $('closeStoryModalBtn'),
     storyStylePicker: $('storyStylePicker'),
     storyThemePicker: $('storyThemePicker'),
+    storyAuthorInput: $('storyAuthorInput'),
     storyCanvas: $('storyCanvas'),
     downloadStoryPngBtn: $('downloadStoryPngBtn'),
     nativeShareStoryBtn: $('nativeShareStoryBtn'),
@@ -518,7 +519,14 @@
       .some((m) => m && !m.classList.contains('hidden'));
     document.body.classList.toggle('modal-open', anyOpen);
   }
-  function showModal(m) { if (m) { m.classList.remove('hidden'); syncModalScrollLock(); } }
+  function showModal(m) {
+    if (m) {
+      m.classList.remove('hidden');
+      const b = m.querySelector('.modal-body');
+      if (b) b.scrollTop = 0;
+      syncModalScrollLock();
+    }
+  }
   function hideModal(m) { if (m) { m.classList.add('hidden'); syncModalScrollLock(); } }
 
   async function triggerInstallApp() {
@@ -677,7 +685,7 @@
     const rawTheme = String(post.theme || 'none').toLowerCase();
     const isHex = /^#[0-9a-f]{6}$/i.test(rawTheme);
     const isFbColor = FB_COLOR_THEMES.has(rawTheme) || isHex;
-    card.className = `post-card ${!isFbColor && rawTheme !== 'none' ? `theme-${rawTheme}` : 'theme-paper'}`;
+    card.className = 'post-card';
     const top = document.createElement('div');
     top.className = 'card-top';
 
@@ -815,7 +823,7 @@
     loadedPosts.forEach((p) => el.feedGrid.appendChild(createPostCard(p)));
   }
 
-  const FEED_CACHE_KEY = 'mk_feed_cache_v1';
+  const FEED_CACHE_KEY = 'mk_feed_cache_v2';
 
   async function fetchPosts(reset = true) {
     if (reset) currentPage = 1;
@@ -890,9 +898,11 @@
     return box;
   }
 
-  function renderDetailModal(post) {
+  function renderDetailModal(post, loadingComments = false) {
     activeDetailPost = post;
-    const isHex = typeof post.theme === 'string' && /^#[0-9a-f]{6}$/i.test(post.theme);
+    const rawTheme = String(post.theme || 'none').toLowerCase();
+    const isHex = /^#[0-9a-f]{6}$/i.test(rawTheme);
+    const isFbColor = FB_COLOR_THEMES.has(rawTheme) || isHex;
     if (el.detailCatBadge) {
       const hasCat = Boolean(post.category && CAT_LABELS[lang] && CAT_LABELS[lang][post.category]);
       el.detailCatBadge.classList.toggle('hidden', !hasCat);
@@ -902,8 +912,17 @@
       }
     }
     if (el.detailStoryCard) {
-      el.detailStoryCard.className = `detail-story-surface ${isHex ? 'theme-paper' : `theme-${post.theme || 'paper'}`}`;
-      el.detailStoryCard.style.borderLeft = isHex ? `3px solid ${post.theme}` : '';
+      el.detailStoryCard.className = isFbColor
+        ? `detail-story-surface colored-detail ${isHex ? '' : `bg-${rawTheme}`}`
+        : 'detail-story-surface';
+      el.detailStoryCard.style.borderLeft = '';
+      if (isHex) {
+        el.detailStoryCard.style.background = rawTheme;
+        el.detailStoryCard.style.color = isLightHex(rawTheme) ? '#09090b' : '#ffffff';
+      } else {
+        el.detailStoryCard.style.background = '';
+        el.detailStoryCard.style.color = '';
+      }
     }
     if (el.detailTitle) { el.detailTitle.textContent = post.title || ''; el.detailTitle.classList.toggle('hidden', !post.title); }
     if (el.detailBody) el.detailBody.textContent = post.body;
@@ -911,10 +930,17 @@
     if (el.detailTime) el.detailTime.textContent = formatRelativeTime(post.createdAt);
     renderDetailReactions(post);
     const cmts = Array.isArray(post.comments) ? post.comments : [];
-    if (el.detailCommentCount) el.detailCommentCount.textContent = String(cmts.length);
+    const displayCount = Array.isArray(post.comments) ? cmts.length : (post.commentCount || 0);
+    if (el.detailCommentCount) el.detailCommentCount.textContent = String(displayCount);
     if (el.commentsList) {
       el.commentsList.innerHTML = '';
-      if (!cmts.length) {
+      if (loadingComments) {
+        const loading = document.createElement('p');
+        loading.style.fontSize = '0.84rem';
+        loading.style.color = 'var(--muted)';
+        loading.textContent = lang === 'bn' ? 'পরামর্শ লোড হচ্ছে...' : 'Loading advice...';
+        el.commentsList.appendChild(loading);
+      } else if (!cmts.length) {
         const empty = document.createElement('p');
         empty.style.fontSize = '0.85rem'; empty.style.color = 'var(--muted)'; empty.textContent = t('noComments');
         el.commentsList.appendChild(empty);
@@ -947,15 +973,33 @@
   }
 
   async function openPostDetail(id) {
+    clearReplyTarget();
+    if (el.commentErrorMsg) el.commentErrorMsg.classList.add('hidden');
+    const preview = loadedPosts.find((p) => p.id === id);
+    if (preview) {
+      const needsCmts = !Array.isArray(preview.comments) && (preview.commentCount || 0) > 0;
+      renderDetailModal(preview, needsCmts);
+      showModal(el.detailModal);
+      try { history.replaceState(null, '', `/post/${encodeURIComponent(id)}`); } catch {}
+    }
     try {
-      clearReplyTarget();
       const res = await fetch(`/api/posts/${encodeURIComponent(id)}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data.ok) return;
-      renderDetailModal(data.post);
-      if (el.commentErrorMsg) el.commentErrorMsg.classList.add('hidden');
-      showModal(el.detailModal);
-      try { history.replaceState(null, '', `/post/${encodeURIComponent(id)}`); } catch {}
+      if (preview) {
+        preview.comments = data.post.comments;
+        preview.commentCount = Array.isArray(data.post.comments) ? data.post.comments.length : preview.commentCount;
+      }
+      if (!preview) {
+        renderDetailModal(data.post, false);
+        showModal(el.detailModal);
+        try { history.replaceState(null, '', `/post/${encodeURIComponent(id)}`); } catch {}
+      } else if (activeDetailPost && activeDetailPost.id === id) {
+        const bodyEl = el.detailModal ? el.detailModal.querySelector('.modal-body') : null;
+        const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
+        renderDetailModal(data.post, false);
+        if (bodyEl) bodyEl.scrollTop = prevScroll;
+      }
     } catch {}
   }
   function closeDetailModal() {
@@ -1092,6 +1136,10 @@
     const { W, H } = dims;
     const pal = getStoryPalette(storyTheme);
     const catText = (post.category && CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) || '';
+    const sigName = post.isVerifiedAuthor ? (post.authorTag || 'নামহীন') : storyCustomAuthor;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
 
     const grad = ctx.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, pal.bg1);
@@ -1107,45 +1155,52 @@
 
       // Top category tag (only if post has a category)
       if (catText) {
-        ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+        ctx.font = '700 32px "Hind Siliguri", "Inter", sans-serif';
         const pw = ctx.measureText(catText).width + 56;
         drawRoundedRect(ctx, 84, 84, pw, 58, 29);
         ctx.fillStyle = pal.pillBg; ctx.fill();
-        ctx.fillStyle = pal.accent; ctx.textBaseline = 'middle';
-        ctx.fillText(catText, 112, 114);
+        ctx.fillStyle = pal.accent;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(catText, 112, 113);
+        ctx.textBaseline = 'alphabetic';
       }
 
       // Left vertical accent bar
       ctx.fillStyle = pal.accent;
       drawRoundedRect(ctx, 84, 194, 10, H - 414, 5); ctx.fill();
 
-      let cy = 228;
+      let cy = 236;
       const maxW = W - 210;
       if (post.title) {
         ctx.fillStyle = pal.ink;
-        ctx.font = '700 52px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+        ctx.font = '700 52px "Hind Siliguri", "Inter", sans-serif';
         for (const l of wrapLines(ctx, post.title, maxW, 2)) { ctx.fillText(l, 126, cy); cy += 68; }
-        cy += 20;
+        cy += 18;
       }
       ctx.fillStyle = pal.ink;
       const fs = post.body.length > 320 ? 38 : 44;
       const lh = Math.round(fs * 1.56);
-      ctx.font = `500 ${fs}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
-      const maxL = Math.max(4, Math.floor((H - 280 - cy) / lh));
+      ctx.font = `500 ${fs}px "Hind Siliguri", "Inter", sans-serif`;
+      const maxL = Math.max(4, Math.floor((H - 270 - cy) / lh));
       for (const l of wrapLines(ctx, post.body, maxW, maxL)) { ctx.fillText(l, 126, cy); cy += lh; }
 
-      ctx.fillStyle = pal.muted;
-      ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(`— ${post.authorTag || 'নামহীন'}`, 126, H - 196);
+      if (sigName) {
+        ctx.fillStyle = pal.muted;
+        ctx.font = '700 32px "Hind Siliguri", "Inter", sans-serif';
+        ctx.fillText(`— ${sigName}`, 126, H - 190);
+      }
 
-      // Brand logo + wordmark in footer bar
-      drawBrandLogo(ctx, 84, H - 104, 64);
+      // Brand logo + wordmark in footer bar (optically centered to 64px icon)
+      const fLogoSz = 60;
+      const fLogoTop = Math.round(H - 72 - fLogoSz / 2);
+      drawBrandLogo(ctx, 84, fLogoTop, fLogoSz);
       ctx.fillStyle = storyTheme === 'night' || pal.isDarkBg ? '#0f141e' : '#ffffff';
-      ctx.font = '700 36px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
-      ctx.fillText('Two Strangers+', 164, H - 72);
+      ctx.textBaseline = 'alphabetic';
+      ctx.font = '700 36px "Inter", system-ui, sans-serif';
+      ctx.fillText('Two Strangers+', 84 + fLogoSz + 18, Math.round(H - 72 + 36 * 0.35));
       ctx.textAlign = 'right';
-      ctx.font = '600 28px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
-      ctx.fillText('twostrangersplus.com', W - 84, H - 72);
+      ctx.font = '600 27px "Inter", system-ui, sans-serif';
+      ctx.fillText('twostrangersplus.com', W - 84, Math.round(H - 72 + 27 * 0.35));
       ctx.textAlign = 'left';
       return;
     }
@@ -1168,21 +1223,23 @@
 
     // Category pill (if any) + Two Strangers+ brand logo top-right of card
     if (catText) {
-      ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+      ctx.font = '700 32px "Hind Siliguri", "Inter", sans-serif';
       const pillW = ctx.measureText(catText).width + 58;
       drawRoundedRect(ctx, cardX + 56, cardY + 52, pillW, 56, 28);
       ctx.fillStyle = pal.pillBg; ctx.fill();
-      ctx.fillStyle = pal.accent; ctx.textBaseline = 'middle';
+      ctx.fillStyle = pal.accent;
+      ctx.textBaseline = 'middle';
       ctx.fillText(catText, cardX + 85, cardY + 80);
+      ctx.textBaseline = 'alphabetic';
     }
 
     drawBrandLogo(ctx, cardX + cardW - 56 - 62, cardY + 48, 62);
 
-    let cursorY = cardY + (isSq ? 172 : 210);
+    let cursorY = cardY + (isSq ? 182 : 220);
     const textMaxW = cardW - 112;
     if (post.title) {
       ctx.fillStyle = pal.ink;
-      ctx.font = `700 ${isSq ? 42 : 48}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
+      ctx.font = `700 ${isSq ? 42 : 48}px "Hind Siliguri", "Inter", sans-serif`;
       for (const line of wrapLines(ctx, post.title, textMaxW, 2)) {
         ctx.fillText(line, cardX + 56, cursorY);
         cursorY += isSq ? 56 : 66;
@@ -1193,34 +1250,38 @@
     ctx.fillStyle = pal.ink;
     const bodyFs = isSq ? (post.body.length > 260 ? 32 : 36) : (post.body.length > 360 ? 38 : 44);
     const lineH = Math.round(bodyFs * 1.56);
-    ctx.font = `500 ${bodyFs}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `500 ${bodyFs}px "Hind Siliguri", "Inter", sans-serif`;
     const maxBodyLines = Math.max(4, Math.floor((cardY + cardH - 130 - cursorY) / lineH));
     for (const line of wrapLines(ctx, post.body, textMaxW, maxBodyLines)) {
       ctx.fillText(line, cardX + 56, cursorY);
       cursorY += lineH;
     }
 
-    ctx.fillStyle = pal.muted;
-    ctx.font = '600 30px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`— ${post.authorTag || 'নামহীন'}`, cardX + 56, cardY + cardH - 64);
+    if (sigName) {
+      ctx.fillStyle = pal.muted;
+      ctx.font = '600 30px "Hind Siliguri", "Inter", sans-serif';
+      ctx.fillText(`— ${sigName}`, cardX + 56, cardY + cardH - 58);
+    }
 
-    // Brand footer with logo + text centered
+    // Brand footer with logo + text side-by-side & optically centered on the exact same horizontal axis
     const brandText = 'Two Strangers+';
-    ctx.font = `700 ${isSq ? 34 : 42}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
-    const logoSz = isSq ? 46 : 56;
+    const brandFs = isSq ? 34 : 40;
+    ctx.font = `700 ${brandFs}px "Inter", system-ui, sans-serif`;
+    const logoSz = isSq ? 46 : 54;
     const gap = 16;
     const totalW = logoSz + gap + ctx.measureText(brandText).width;
-    const startX = (W - totalW) / 2;
-    const brandY = isSq ? H - 104 : H - 236;
-    drawBrandLogo(ctx, startX, brandY - logoSz / 2, logoSz);
+    const startX = Math.round((W - totalW) / 2);
+    const brandCenterY = isSq ? H - 108 : H - 238;
+    drawBrandLogo(ctx, startX, Math.round(brandCenterY - logoSz / 2), logoSz);
     ctx.fillStyle = pal.footerInk || pal.accent;
     ctx.textAlign = 'left';
-    ctx.fillText(brandText, startX + logoSz + gap, brandY);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(brandText, startX + logoSz + gap, Math.round(brandCenterY + brandFs * 0.35));
 
     ctx.textAlign = 'center';
     ctx.fillStyle = pal.footerMuted || pal.muted;
-    ctx.font = `500 ${isSq ? 24 : 30}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText('twostrangersplus.com — নাম গোপন রেখে মনের কথা ও র‍্যান্ডম চ্যাট', W / 2, isSq ? H - 48 : H - 166);
+    ctx.font = `500 ${isSq ? 24 : 29}px "Hind Siliguri", "Inter", sans-serif`;
+    ctx.fillText('twostrangersplus.com — নাম গোপন রেখে মনের কথা ও র‍্যান্ডম চ্যাট', W / 2, isSq ? H - 46 : H - 162);
     ctx.textAlign = 'left';
   }
 
@@ -1235,13 +1296,31 @@
     }
   }
 
+  let storyCustomAuthor = '';
+
   function openStoryCardModal(post) {
     activeStoryPost = post;
-    storyTheme = post.theme || 'paper';
+    storyTheme = (post.theme && STORY_PALETTES[post.theme] && post.theme !== 'none') ? post.theme : 'paper';
+    storyCustomAuthor = post.authorTag || 'নামহীন';
+    if (el.storyAuthorInput) {
+      el.storyAuthorInput.value = storyCustomAuthor;
+      el.storyAuthorInput.readOnly = Boolean(post.isVerifiedAuthor);
+      el.storyAuthorInput.placeholder = post.isVerifiedAuthor
+        ? ''
+        : (lang === 'bn' ? 'কার্ডের নিচে নিজের নাম লিখুন (খালি রাখলে নাম থাকবে না)...' : 'Type your name for the card (leave blank to hide)...');
+    }
     syncStoryControls();
     renderStoryCanvas(post);
     if (el.nativeShareStoryBtn) el.nativeShareStoryBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
     showModal(el.storyModal);
+  }
+
+  if (el.storyAuthorInput) {
+    el.storyAuthorInput.addEventListener('input', () => {
+      if (!activeStoryPost || activeStoryPost.isVerifiedAuthor) return;
+      storyCustomAuthor = el.storyAuthorInput.value.trim();
+      renderStoryCanvas(activeStoryPost);
+    });
   }
 
   if (el.storyStylePicker) {

@@ -61,7 +61,7 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="/styles.css?v=26" />
+  <link rel="stylesheet" href="/styles.css?v=27" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -235,10 +235,10 @@
   <div id="pwaBanner" class="pwa-banner">
     <div class="pwa-banner-inner">
       <div class="pwa-banner-left">
-        <img src="/favicon.svg" alt="" width="30" height="30" class="brand-logo" />
+        <img src="/favicon.svg" alt="" width="24" height="24" class="brand-logo" />
         <div>
-          <strong data-i18n="pwaBannerTitle">ফোনে Two Strangers+ অ্যাপ ইনস্টল করুন</strong>
-          <span data-i18n="pwaBannerSub">মাত্র ৬০ KB · সুপার ফাস্ট · এক ক্লিকে হোমস্ক্রিন থেকে ওপেন করুন</span>
+          <strong data-i18n="pwaBannerTitle">Two Strangers+ অ্যাপ ইনস্টল করুন</strong>
+          <span data-i18n="pwaBannerSub">সাইজ মাত্র ৬০ কেবি · ফোনে জায়গা নেয় না</span>
         </div>
       </div>
       <div class="pwa-banner-right">
@@ -692,6 +692,9 @@
             <span class="swatch-plus">+</span>
           </label>
         </div>
+        <div class="story-author-row">
+          <input type="text" id="storyAuthorInput" class="text-input sm" maxlength="32" placeholder="কার্ডের নিচে নিজের নাম লিখুন (খালি রাখলে নাম থাকবে না)..." />
+        </div>
         <canvas id="storyCanvas" width="1080" height="1920" class="story-canvas-preview"></canvas>
         <div class="story-actions">
           <button type="button" id="downloadStoryPngBtn" class="btn-primary">
@@ -791,7 +794,8 @@
         <h2>ফোনে অ্যাপ হিসেবে ইনস্টল করুন</h2>
         <button type="button" class="modal-close" id="closeIosModalBtn" aria-label="Close">&times;</button>
       </div>
-      <div class="modal-body" style="font-size:0.9rem;line-height:1.6;">
+      <div class="modal-body" style="font-size:0.88rem;line-height:1.6;">
+        <p style="color:var(--accent-text);font-weight:600;">অ্যাপটির সাইজ মাত্র ৬০ কেবি—ফোনের মেমোরিতে প্রায় কোনো জায়গাই নেয় না এবং এক ক্লিকে ওপেন হয়।</p>
         <p><strong>iPhone (Safari):</strong> নিচের <strong>Share (↑)</strong> বাটনে ট্যাপ করে <strong>"Add to Home Screen"</strong> সিলেক্ট করুন।</p>
         <p><strong>Android (Chrome):</strong> ব্রাউজারের উপরে <strong>⋮ মেনু</strong> ট্যাপ করে <strong>"Install App" / "Add to Home screen"</strong> দিন।</p>
         <button type="button" id="okIosModalBtn" class="btn-primary" style="width:100%;">বুঝেছি</button>
@@ -802,6 +806,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=26"></script>
+  <script defer src="/app.js?v=27"></script>
 </body>
 </html>
