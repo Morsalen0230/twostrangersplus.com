@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 const { Server } = require('socket.io');
 
 // Zero-dependency .env loader (for local dev; production env vars take priority)
@@ -628,18 +629,46 @@ app.use((_req, res, next) => {
 });
 
 const rawIndexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+const rawIndexBuf = Buffer.from(rawIndexHtml, 'utf8');
+const gzipIndexBuf = zlib.gzipSync(rawIndexBuf, { level: 6 });
+const brIndexBuf = zlib.brotliCompressSync(rawIndexBuf, {
+  params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 }
+});
 
-app.get('/', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
-  res.type('text/html; charset=utf-8').send(rawIndexHtml);
+function sendFastHtml(req, res, customHtml, cacheHeader) {
+  res.setHeader('Cache-Control', cacheHeader);
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (customHtml === null) {
+    if (/\bbr\b/.test(ae)) {
+      res.setHeader('Content-Encoding', 'br');
+      return res.end(brIndexBuf);
+    }
+    if (/\bgzip\b/.test(ae)) {
+      res.setHeader('Content-Encoding', 'gzip');
+      return res.end(gzipIndexBuf);
+    }
+    return res.end(rawIndexBuf);
+  }
+  const buf = Buffer.from(customHtml, 'utf8');
+  if (/\bgzip\b/.test(ae)) {
+    res.setHeader('Content-Encoding', 'gzip');
+    return res.end(zlib.gzipSync(buf, { level: 5 }));
+  }
+  return res.end(buf);
+}
+
+app.get('/', (req, res) => {
+  return sendFastHtml(req, res, null, 'public, max-age=60, s-maxage=7200, stale-while-revalidate=86400');
 });
 
 // Dynamic SEO-rendered single confession permalink (/post/:id)
 app.get('/post/:id', (req, res) => {
   const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
-  res.setHeader('Cache-Control', 'no-cache');
   if (!post) {
-    return res.status(404).type('text/html; charset=utf-8').send(rawIndexHtml);
+    res.status(404);
+    return sendFastHtml(req, res, null, 'no-cache');
   }
   const pageTitle = post.title ? `${post.title} — ${SITE_NAME}` : `Story #${post.id} — ${SITE_NAME}`;
   const snippet = post.body.slice(0, 155).replace(/\s+/g, ' ');
@@ -652,14 +681,15 @@ app.get('/post/:id', (req, res) => {
     .replace(/<meta property="og:description" content="[^"]*" \/>/, `<meta property="og:description" content="${escapeHtml(snippet)}" />`)
     .replace(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${canonical}" />`)
     .replace('data-initial-post=""', `data-initial-post="${escapeHtml(post.id)}"`);
-  return res.type('text/html; charset=utf-8').send(html);
+  return sendFastHtml(req, res, html, 'no-cache');
 });
 
-app.get('/about', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'about.html')));
-app.get('/guidelines', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'guidelines.html')));
-app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
-app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
-app.get('/contact', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'contact.html')));
+const STATIC_PAGE_CACHE = 'public, max-age=300, s-maxage=14400, stale-while-revalidate=86400';
+app.get('/about', (_req, res) => { res.setHeader('Cache-Control', STATIC_PAGE_CACHE); res.sendFile(path.join(__dirname, 'public', 'about.html')); });
+app.get('/guidelines', (_req, res) => { res.setHeader('Cache-Control', STATIC_PAGE_CACHE); res.sendFile(path.join(__dirname, 'public', 'guidelines.html')); });
+app.get('/privacy', (_req, res) => { res.setHeader('Cache-Control', STATIC_PAGE_CACHE); res.sendFile(path.join(__dirname, 'public', 'privacy.html')); });
+app.get('/terms', (_req, res) => { res.setHeader('Cache-Control', STATIC_PAGE_CACHE); res.sendFile(path.join(__dirname, 'public', 'terms.html')); });
+app.get('/contact', (_req, res) => { res.setHeader('Cache-Control', STATIC_PAGE_CACHE); res.sendFile(path.join(__dirname, 'public', 'contact.html')); });
 
 app.get('/admin', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -668,6 +698,7 @@ app.get('/admin', (_req, res) => {
 });
 
 app.get('/robots.txt', (_req, res) => {
+  res.setHeader('Cache-Control', STATIC_PAGE_CACHE);
   res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
 });
 
@@ -692,7 +723,15 @@ app.get('/sitemap.xml', (_req, res) => {
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${xml}\n</urlset>`);
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { index: false }));
+app.use(express.static(path.join(__dirname, 'public'), {
+  index: false,
+  maxAge: '7d',
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith('sw.js')) {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  }
+}));
 
 // ============================================================
 // PUBLIC CONFESSION WALL REST API
@@ -725,13 +764,20 @@ app.get('/api/posts', (req, res) => {
   const total = sorted.length;
   const start = (page - 1) * limit;
   const slice = sorted.slice(start, start + limit).map((p) => toPublicPost(p, false));
-  return res.json({
+  const payloadStr = JSON.stringify({
     ok: true,
     posts: slice,
     total,
     page,
     hasMore: start + limit < total
   });
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (payloadStr.length > 512 && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
+    res.setHeader('Content-Encoding', 'gzip');
+    return res.end(zlib.gzipSync(Buffer.from(payloadStr, 'utf8'), { level: 5 }));
+  }
+  return res.end(payloadStr);
 });
 
 app.get('/api/posts/:id', (req, res) => {

@@ -1,7 +1,8 @@
-const CACHE_NAME = 'twostrangersplus-shell-v23';
+const CACHE_NAME = 'twostrangersplus-shell-v24';
 const SHELL_ASSETS = [
-  '/styles.css?v=23',
-  '/app.js?v=23',
+  '/',
+  '/styles.css?v=24',
+  '/app.js?v=24',
   '/favicon.svg',
   '/icon-192.png',
   '/world.svg?v=20',
@@ -27,9 +28,9 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/admin')) return;
 
-  // Cache-first for static assets, network-first for HTML navigation
+  // Cache-first for static assets
   if (/\.(css|js|svg|png|ico|json)$/i.test(url.pathname)) {
     event.respondWith(
       caches.match(req).then((cached) => cached || fetch(req).then((res) => {
@@ -39,6 +40,22 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       }))
+    );
+    return;
+  }
+
+  // Instant Stale-While-Revalidate for Homepage App Shell ('/')
+  if (url.pathname === '/' && !url.search) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match('/').then((cached) => {
+          const networkFetch = fetch(req).then((res) => {
+            if (res && res.ok) cache.put('/', res.clone());
+            return res;
+          }).catch(() => cached);
+          return cached || networkFetch;
+        })
+      )
     );
     return;
   }

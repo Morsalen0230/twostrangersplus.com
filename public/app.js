@@ -815,14 +815,20 @@
     loadedPosts.forEach((p) => el.feedGrid.appendChild(createPostCard(p)));
   }
 
+  const FEED_CACHE_KEY = 'mk_feed_cache_v1';
+
   async function fetchPosts(reset = true) {
     if (reset) currentPage = 1;
+    const isDefaultFeed = reset && activeTab === 'trending' && activeCat === 'all' && !searchQuery;
     const params = new URLSearchParams({ tab: activeTab, category: activeCat, q: searchQuery, page: String(currentPage), limit: '12' });
     try {
       const res = await fetch(`/api/posts?${params.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       if (!data || !data.ok) return;
       loadedPosts = reset ? data.posts : [...loadedPosts, ...data.posts];
+      if (isDefaultFeed) {
+        try { localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(data.posts)); } catch {}
+      }
       renderFeed();
       if (el.loadMoreBtn) el.loadMoreBtn.classList.toggle('hidden', !data.hasMore);
     } catch {}
@@ -1268,6 +1274,7 @@
   // AUTHENTICATION + LOGGED-IN-ONLY 1-ON-1 CHAT & FRIENDS
   // ============================================================
   const socket = io({
+    autoConnect: false,
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,
@@ -1357,6 +1364,7 @@
           if (r.ok) {
             myPostsCache = myPostsCache.filter((x) => x.id !== p.id);
             loadedPosts = loadedPosts.filter((x) => x.id !== p.id);
+            try { localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(loadedPosts.slice(0, 12))); } catch {}
             renderMyPosts();
             renderFeed();
             if (el.profileStatPosts) el.profileStatPosts.textContent = String(myPostsCache.length);
@@ -1654,6 +1662,7 @@
   }
 
   function startRandomSearch() {
+    if (!socket.connected) socket.connect();
     activeDmFriend = null;
     nextConfirmArmed = false;
     clearTimeout(nextConfirmTimer);
@@ -2446,9 +2455,20 @@
 
   applyTheme(themeMode);
   applyLanguage();
+  // Instant 0ms feed paint from local cache while fresh API fetch runs in parallel
+  try {
+    const cachedFeed = JSON.parse(localStorage.getItem(FEED_CACHE_KEY) || 'null');
+    if (Array.isArray(cachedFeed) && cachedFeed.length > 0) {
+      loadedPosts = cachedFeed;
+      renderFeed();
+    }
+  } catch {}
   restoreSession();
   fetchPosts(true).then(() => {
     const initId = document.body.dataset.initialPost;
     if (initId) openPostDetail(initId);
   });
+  setTimeout(() => {
+    if (!socket.connected) socket.connect();
+  }, 180);
 })();
