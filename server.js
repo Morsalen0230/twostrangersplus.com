@@ -1,0 +1,1921 @@
+const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { Server } = require('socket.io');
+
+// Zero-dependency .env loader (for local dev; production env vars take priority)
+try {
+  const envPath = path.join(__dirname, '.env');
+  if (fs.existsSync(envPath)) {
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+    }
+  }
+} catch {}
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: '*' },
+  transports: ['websocket', 'polling'],
+  perMessageDeflate: false,
+  pingInterval: 20000,
+  pingTimeout: 60000
+});
+const PORT = process.env.PORT || process.env.SERVER_PORT || 3005;
+const SITE_NAME = (process.env.SITE_NAME || 'Two Strangers+').trim();
+const SITE_URL = (process.env.SITE_URL || 'https://twostrangersplus.com').replace(/\/+$/, '');
+const DEFAULT_ADMIN_PIN = (process.env.ADMIN_PIN || '78787878').trim();
+const IP_SALT = (process.env.IP_SALT || 'mk_bd_salt_2026').trim();
+
+const VALID_CATEGORIES = new Set(['love', 'campus', 'family', 'secret', 'advice']);
+const VALID_THEMES = new Set(['paper', 'warm', 'mint', 'rose', 'sky', 'night']);
+const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
+
+const MAX_POSTS = 5000;
+const MAX_COMMENTS_PER_POST = 200;
+
+// ============================================================
+// PERSISTENT DATA STORAGE
+// ============================================================
+function resolveDataFile(filename) {
+  try {
+    const dir = process.env.DATA_DIR || path.join(os.homedir(), '.twostrangersplus-data');
+    fs.mkdirSync(dir, { recursive: true });
+    return path.join(dir, filename);
+  } catch {
+    return path.join(__dirname, filename);
+  }
+}
+
+const POSTS_FILE = resolveDataFile('posts.json');
+const BANS_FILE = resolveDataFile('bans.json');
+const ADMIN_PIN_FILE = resolveDataFile('admin-pin.json');
+const USERS_FILE = resolveDataFile('users.json');
+const SETTINGS_FILE = resolveDataFile('settings.json');
+const DMS_FILE = resolveDataFile('dms.json');
+
+// Persistent Friend Direct Messages (pairKey -> [{ id, from, text, ts }])
+const dmsByPair = new Map();
+let dmsDirty = false;
+try {
+  if (fs.existsSync(DMS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(DMS_FILE, 'utf8'));
+    if (saved && typeof saved === 'object') {
+      for (const [k, list] of Object.entries(saved)) {
+        if (Array.isArray(list)) dmsByPair.set(k, list.slice(-100));
+      }
+    }
+  }
+} catch {}
+
+function saveDmsToDisk(sync = false) {
+  dmsDirty = false;
+  const obj = {};
+  for (const [k, list] of dmsByPair.entries()) obj[k] = list.slice(-100);
+  const payload = JSON.stringify(obj);
+  try {
+    if (sync) fs.writeFileSync(DMS_FILE, payload, 'utf8');
+    else fs.writeFile(DMS_FILE, payload, 'utf8', () => {});
+  } catch {}
+}
+
+function dmPairKey(a, b) {
+  return [String(a || '').toLowerCase(), String(b || '').toLowerCase()].sort().join('::');
+}
+
+function areFriends(userA, targetLower) {
+  return Boolean(userA && Array.isArray(userA.friends) && userA.friends.some((f) => f.username.toLowerCase() === targetLower));
+}
+
+let appSettings = { requirePostApproval: true };
+try {
+  if (fs.existsSync(SETTINGS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    if (saved && typeof saved.requirePostApproval === 'boolean') {
+      appSettings.requirePostApproval = saved.requirePostApproval;
+    }
+  }
+} catch {}
+
+function saveSettingsToDisk(sync = false) {
+  const payload = JSON.stringify(appSettings);
+  try {
+    if (sync) fs.writeFileSync(SETTINGS_FILE, payload, 'utf8');
+    else fs.writeFile(SETTINGS_FILE, payload, 'utf8', () => {});
+  } catch {}
+}
+
+function isValidThemeOrHex(val) {
+  const s = String(val || '').trim().toLowerCase();
+  return VALID_THEMES.has(s) || /^#[0-9a-f]{6}$/.test(s);
+}
+
+function isPostPublic(p) {
+  return Boolean(p && !p.hidden && p.status !== 'pending');
+}
+
+// ============================================================
+// USERNAME-ONLY ACCOUNTS & FRIENDS PERSISTENCE
+// ============================================================
+const usersByUsername = new Map(); // usernameLower -> user
+const sessionsByToken = new Map(); // token -> { usernameLower, createdAt }
+const SESSION_TTL_MS = 90 * 24 * 3600 * 1000;
+let usersDirty = false;
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(String(password), salt, 64).toString('hex');
+}
+
+function verifyPassword(password, salt, expectedHex) {
+  try {
+    const a = Buffer.from(hashPassword(password, salt), 'hex');
+    const b = Buffer.from(String(expectedHex || ''), 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+function generateRecoveryCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const seg = () => Array.from({ length: 4 }, () => chars[crypto.randomInt(0, chars.length)]).join('');
+  return `RCV-${seg()}-${seg()}-${seg()}`;
+}
+
+function normalizeAvatar(val, seed = '') {
+  if (val === 'boy' || val === 'girl') return val;
+  let sum = 0;
+  for (let i = 0; i < String(seed).length; i++) sum += String(seed).charCodeAt(i);
+  return sum % 2 === 0 ? 'boy' : 'girl';
+}
+
+function sanitizeFriends(raw, selfUsernameLower = '') {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const f of raw) {
+    if (!f || typeof f !== 'object') continue;
+    const uname = String(f.username || '').trim().slice(0, 20);
+    const key = uname.toLowerCase();
+    if (!key || key === selfUsernameLower || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      username: uname,
+      displayName: String(f.displayName || uname).trim().slice(0, 24) || uname,
+      avatar: normalizeAvatar(f.avatar, uname),
+      addedAt: Number(f.addedAt) || Date.now()
+    });
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+function toPublicUser(u) {
+  return {
+    username: u.username,
+    email: u.email || '',
+    displayName: u.displayName || u.username,
+    bio: u.bio || '',
+    city: u.city || '',
+    birthYear: u.birthYear || null,
+    avatar: normalizeAvatar(u.avatar, u.username),
+    friends: Array.isArray(u.friends) ? u.friends : [],
+    createdAt: u.createdAt
+  };
+}
+
+try {
+  if (fs.existsSync(USERS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
+    if (saved && Array.isArray(saved.users)) {
+      for (const u of saved.users) {
+        if (u && u.username && u.passwordHash && u.salt) {
+          usersByUsername.set(u.username.toLowerCase(), u);
+        }
+      }
+    }
+    if (saved && Array.isArray(saved.sessions)) {
+      const now = Date.now();
+      for (const s of saved.sessions) {
+        if (s && s.token && s.usernameLower && now - (s.createdAt || 0) < SESSION_TTL_MS) {
+          sessionsByToken.set(s.token, { usernameLower: s.usernameLower, createdAt: s.createdAt });
+        }
+      }
+    }
+  }
+} catch {}
+
+function saveUsersToDisk(sync = false) {
+  usersDirty = false;
+  const payload = JSON.stringify({
+    users: Array.from(usersByUsername.values()),
+    sessions: Array.from(sessionsByToken.entries()).map(([token, v]) => ({ token, ...v }))
+  });
+  try {
+    if (sync) fs.writeFileSync(USERS_FILE, payload, 'utf8');
+    else fs.writeFile(USERS_FILE, payload, 'utf8', () => {});
+  } catch {}
+}
+
+function extractBearer(req) {
+  const h = String((req.headers && req.headers.authorization) || '').trim();
+  return h.toLowerCase().startsWith('bearer ') ? h.slice(7).trim() : '';
+}
+
+function getUserByToken(token) {
+  if (!token) return null;
+  const sess = sessionsByToken.get(String(token).trim());
+  if (!sess) return null;
+  if (Date.now() - sess.createdAt > SESSION_TTL_MS) {
+    sessionsByToken.delete(token);
+    usersDirty = true;
+    return null;
+  }
+  return usersByUsername.get(sess.usernameLower) || null;
+}
+
+let currentAdminPin = DEFAULT_ADMIN_PIN;
+try {
+  if (fs.existsSync(ADMIN_PIN_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(ADMIN_PIN_FILE, 'utf8'));
+    if (saved && typeof saved.pin === 'string' && saved.pin.trim().length >= 6) {
+      currentAdminPin = saved.pin.trim();
+    }
+  }
+} catch {}
+
+const bannedIps = new Map(); // ipHash -> { ipMask, reason, until }
+try {
+  if (fs.existsSync(BANS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(BANS_FILE, 'utf8'));
+    if (Array.isArray(saved)) {
+      for (const b of saved) {
+        if (b && b.ipHash) bannedIps.set(b.ipHash, b);
+      }
+    }
+  }
+} catch {}
+
+function saveBansToDisk(sync = false) {
+  const payload = JSON.stringify(Array.from(bannedIps.values()));
+  try {
+    if (sync) fs.writeFileSync(BANS_FILE, payload, 'utf8');
+    else fs.writeFile(BANS_FILE, payload, 'utf8', () => {});
+  } catch {}
+}
+
+function createSeedPosts() {
+  const now = Date.now();
+  const hr = 3600 * 1000;
+  return [
+    {
+      id: 'mk1001',
+      category: 'love',
+      theme: 'warm',
+      title: '৩ বছর পরও তার কথা মনে পড়ে',
+      body: 'সবাই ভাবে আমি মুভ অন করে ফেলেছি, হাসিখুশি থাকি। কিন্তু রাত ২টায় যখন চারপাশ শান্ত হয়ে যায়, তখনো পুরনো চ্যাটগুলোর কথা মনে পড়ে। কাউকে বলতে পারি না কারণ বন্ধুরা হাসাহাসি করে। সত্যিই কি প্রথম ভালোবাসা কখনো ভোলা যায়?',
+      authorTag: 'নামহীন · ঢাকা, ২৩',
+      pinned: true,
+      reactions: { heart: 142, hug: 98, insight: 24, wow: 11 },
+      comments: [
+        {
+          id: 'c101',
+          body: 'সময় লাগবে ভাই, কিন্তু একদিন হঠাৎ দেখবেন মনে পড়লেও আর আগের মতো কষ্ট হচ্ছে না। নিজেকে ব্যস্ত রাখুন, আপনি পারবেন।',
+          authorTag: 'একজন শুভাকাঙ্ক্ষী',
+          createdAt: now - 3 * hr
+        },
+        {
+          id: 'c102',
+          body: 'ভোলা যায় না, শুধু স্মৃতিটাকে সাথে নিয়ে সামনে এগোতে শিখে যেতে হয়। ভালো থাকবেন।',
+          authorTag: 'নামহীন · চট্টগ্রাম',
+          createdAt: now - 1.5 * hr
+        }
+      ],
+      views: 418,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 5 * hr
+    },
+    {
+      id: 'mk1002',
+      category: 'family',
+      theme: 'paper',
+      title: 'মধ্যবিত্ত পরিবারের বড় ছেলের চাপ',
+      body: 'গ্র্যাজুয়েশন শেষ হয়েছে ৮ মাস হলো। এখনো ভালো চাকরি পাইনি। বাসায় কেউ কিছু বলে না, কিন্তু বাবার মুখের দিকে তাকালে নিজের ভেতরটা ভেঙে যায়। মাঝে মাঝে মনে হয় সব ছেড়ে কোথাও হারিয়ে যাই। যারা এই ফেজ পার করে এসেছেন, কীভাবে ধৈর্য ধরেছিলেন?',
+      authorTag: 'বড় ছেলে · রাজশাহী',
+      pinned: false,
+      reactions: { heart: 215, hug: 184, insight: 41, wow: 9 },
+      comments: [
+        {
+          id: 'c103',
+          body: 'আমি দেড় বছর বেকার ছিলাম, এখন আলহামদুলিল্লাহ ভালো জায়গায় আছি। হাল ছাড়বেন না, প্রতিদিন ১% হলেও নিজের স্কিল বাড়ান। এই কঠিন সময়টাই একদিন আপনার সবচেয়ে বড় শক্তি হবে।',
+          authorTag: 'নামহীন · ঢাকা, ২৭',
+          createdAt: now - 4 * hr
+        }
+      ],
+      views: 590,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 7 * hr
+    },
+    {
+      id: 'mk1003',
+      category: 'campus',
+      theme: 'sky',
+      title: 'ভার্সিটিতে এত মানুষ, তবুও একা লাগে',
+      body: 'সেকেন্ড ইয়ারে পড়ি। ক্লাসে সবার সাথে কথা হয়, কিন্তু দিন শেষে মন খুলে কথা বলার মতো একজনও নেই। সবার আলাদা আলাদা গ্রুপ আছে, আমি যেন কোথাও ফিট হই না। ভার্সিটি লাইফ কি সবার জন্যই এমন?',
+      authorTag: 'ক্যাম্পাস · ২২',
+      pinned: false,
+      reactions: { heart: 88, hug: 112, insight: 19, wow: 6 },
+      comments: [
+        {
+          id: 'c104',
+          body: 'একদম একা নন! আমারও প্রথম ২ বছর এমনই ছিল। একটা ক্লাব বা লাইব্রেরি স্টাডি গ্রুপে জয়েন করুন, দেখবেন ২-৩ জন সত্যিকারের বন্ধু হয়ে যাবে।',
+          authorTag: 'সিনিয়র আপু',
+          createdAt: now - 2 * hr
+        }
+      ],
+      views: 312,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 9 * hr
+    },
+    {
+      id: 'mk1004',
+      category: 'advice',
+      theme: 'mint',
+      title: 'বেস্ট ফ্রেন্ডের প্রতি অনুভূতি—বলবো নাকি লুকিয়ে রাখবো?',
+      body: 'গত ২ বছর ধরে আমার সবচেয়ে কাছের বন্ধুর প্রতি অন্যরকম অনুভূতি কাজ করছে। ও আমাকে খুব বিশ্বাস করে। ভয় লাগছে যদি বলে ফেলি আর ও না করে দেয়, তাহলে আমাদের এত সুন্দর বন্ধুত্বটাও নষ্ট হয়ে যাবে। কী করা উচিত?',
+      authorTag: 'নামহীন · সিলেট',
+      pinned: false,
+      reactions: { heart: 96, hug: 44, insight: 63, wow: 21 },
+      comments: [
+        {
+          id: 'c105',
+          body: 'না বললে সারাজীবন আফসোস থেকে যাবে। শান্তভাবে ওকে বলুন এবং এটাও জানান যে উত্তর যাই হোক, আপনি ওর সিদ্ধান্তকে সম্মান করবেন।',
+          authorTag: 'নামহীন · খুলনা',
+          createdAt: now - 6 * hr
+        }
+      ],
+      views: 425,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 11 * hr
+    },
+    {
+      id: 'mk1005',
+      category: 'secret',
+      theme: 'night',
+      title: 'রাত জাগার আসল কারণ',
+      body: 'বাসার সবাই ভাবে আমি রাত জেগে ফোন চালাই বা গেম খেলি। আসলে সারা দিন সবার প্রত্যাশা মেটাতে মেটাতে ক্লান্ত হয়ে যাই—রাত ১২টার পরের সময়টুকুই একমাত্র সময় যখন কেউ কিছু চায় না, আর আমি নিজের মতো করে নিঃশ্বাস নিতে পারি।',
+      authorTag: 'নাইট আউল · ২৪',
+      pinned: false,
+      reactions: { heart: 310, hug: 165, insight: 89, wow: 18 },
+      comments: [
+        {
+          id: 'c106',
+          body: 'এই কথাটা যেন আমার মনের ভেতর থেকে তুলে এনে লিখলেন! একে "Revenge Bedtime Procrastination" বলে।',
+          authorTag: 'নামহীন · ঢাকা',
+          createdAt: now - 5 * hr
+        }
+      ],
+      views: 742,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 14 * hr
+    },
+    {
+      id: 'mk1006',
+      category: 'advice',
+      theme: 'rose',
+      title: 'ক্যারিয়ার নাকি ভালোবাসা—কোনটা বেছে নেবো?',
+      body: 'বিদেশে মাস্টার্স করার জন্য ফুল স্কলারশিপ পেয়েছি, যা আমার ছোটবেলার স্বপ্ন। কিন্তু আমার পার্টনার চায় আমি দেশেই থাকি, লং ডিস্ট্যান্সে ও রাজি না। মন আর মস্তিষ্কের মাঝে আটকে গেছি। আপনারা আমার জায়গায় হলে কী করতেন?',
+      authorTag: 'নামহীন · ২৫',
+      pinned: false,
+      reactions: { heart: 77, hug: 52, insight: 104, wow: 33 },
+      comments: [
+        {
+          id: 'c107',
+          body: 'যে আপনাকে সত্যিই ভালোবাসে, সে আপনার স্বপ্নের পথে বাধা হবে না—বরং পাশে দাঁড়াবে। স্কলারশিপ ছাড়বেন না।',
+          authorTag: 'একজন বড় ভাই',
+          createdAt: now - 8 * hr
+        }
+      ],
+      views: 389,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 18 * hr
+    },
+    {
+      id: 'mk1007',
+      category: 'campus',
+      theme: 'paper',
+      title: 'শেষ ক্লাসের দিনটা খুব মিস করি',
+      body: 'কর্পোরেট অফিসে সকাল ৯টা থেকে সন্ধ্যা ৭টা পর্যন্ত কাজ করতে করতে আজ হঠাৎ ভার্সিটির টং-এর চা আর বন্ধুদের সাথে বৃষ্টিতে ভেজার কথা মনে পড়ে গেল। তখন ভাবতাম কবে পড়াশোনা শেষ হবে, আর এখন মনে হয় ওই দিনগুলোই জীবনের সেরা সময় ছিল।',
+      authorTag: 'এক্স-স্টুডেন্ট · ২৬',
+      pinned: false,
+      reactions: { heart: 164, hug: 71, insight: 48, wow: 14 },
+      comments: [],
+      views: 295,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 22 * hr
+    },
+    {
+      id: 'mk1008',
+      category: 'secret',
+      theme: 'warm',
+      title: 'Still proud of surviving this year quietly',
+      body: 'Nobody around me knows how close I came to giving up on my studies and myself a few months ago. I never posted about it on social media, never told my parents. Today I passed my finals and bought myself a cup of tea alone. Just wanted to tell someone—I made it.',
+      authorTag: 'Anonymous · Dhaka',
+      pinned: false,
+      reactions: { heart: 248, hug: 139, insight: 57, wow: 22 },
+      comments: [
+        {
+          id: 'c108',
+          body: 'So proud of you stranger! Quiet victories are the strongest ones. Keep going!',
+          authorTag: 'Anonymous',
+          createdAt: now - 10 * hr
+        }
+      ],
+      views: 510,
+      reports: 0,
+      hidden: false,
+      createdAt: now - 26 * hr
+    }
+  ];
+}
+
+let posts = [];
+let postsDirty = false;
+try {
+  if (fs.existsSync(POSTS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(POSTS_FILE, 'utf8'));
+    if (Array.isArray(saved) && saved.length > 0) {
+      posts = saved;
+    } else {
+      posts = createSeedPosts();
+      postsDirty = true;
+    }
+  } else {
+    posts = createSeedPosts();
+    postsDirty = true;
+  }
+} catch {
+  posts = createSeedPosts();
+  postsDirty = true;
+}
+
+function savePostsToDisk(sync = false) {
+  postsDirty = false;
+  const payload = JSON.stringify(posts.slice(0, MAX_POSTS));
+  try {
+    if (sync) fs.writeFileSync(POSTS_FILE, payload, 'utf8');
+    else fs.writeFile(POSTS_FILE, payload, 'utf8', () => {});
+  } catch {}
+}
+
+setInterval(() => {
+  if (postsDirty) savePostsToDisk(false);
+  if (usersDirty) saveUsersToDisk(false);
+  if (dmsDirty) saveDmsToDisk(false);
+}, 8000).unref();
+
+process.on('SIGTERM', () => {
+  savePostsToDisk(true);
+  saveBansToDisk(true);
+  saveUsersToDisk(true);
+  saveSettingsToDisk(true);
+  saveDmsToDisk(true);
+  process.exit(0);
+});
+process.on('SIGINT', () => {
+  savePostsToDisk(true);
+  saveBansToDisk(true);
+  saveUsersToDisk(true);
+  saveSettingsToDisk(true);
+  saveDmsToDisk(true);
+  process.exit(0);
+});
+
+// ============================================================
+// HELPERS, MODERATION & RATE LIMITING
+// ============================================================
+function getClientIp(req) {
+  const cf = req.headers['cf-connecting-ip'];
+  if (typeof cf === 'string' && cf.trim()) return cf.trim();
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim();
+  return req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function hashIp(ip) {
+  return crypto.createHash('sha256').update(`${IP_SALT}:${ip}`).digest('hex').slice(0, 16);
+}
+
+function maskIp(ip) {
+  const s = String(ip || 'unknown');
+  if (s.includes('.')) {
+    const parts = s.split('.');
+    return parts.length === 4 ? `${parts[0]}.${parts[1]}.*.*` : s;
+  }
+  return s.slice(0, 10) + '…';
+}
+
+function isIpBanned(ipHash) {
+  const rec = bannedIps.get(ipHash);
+  if (!rec) return false;
+  if (rec.until && rec.until > 0 && rec.until <= Date.now()) {
+    bannedIps.delete(ipHash);
+    saveBansToDisk(false);
+    return false;
+  }
+  return true;
+}
+
+const rateBuckets = new Map(); // key -> number[]
+function checkRateLimit(bucketKey, maxHits, windowMs) {
+  const now = Date.now();
+  const list = (rateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
+  if (list.length >= maxHits) {
+    rateBuckets.set(bucketKey, list);
+    return false;
+  }
+  list.push(now);
+  rateBuckets.set(bucketKey, list);
+  if (rateBuckets.size > 15000) {
+    const oldest = rateBuckets.keys().next().value;
+    if (oldest) rateBuckets.delete(oldest);
+  }
+  return true;
+}
+
+const BLOCKED_TEXT_RE = /\b(csam|child\s*porn|rape\s*you|kill\s*yourself|kys|magi|khanki|chuda|chudi|chodo|madarcod|madarchod|madarchud|banchod|bainchod|bokachoda)\b/i;
+const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
+const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
+
+function validateContent(text) {
+  if (BLOCKED_TEXT_RE.test(text)) return 'অনুগ্রহ করে শালীন ভাষা ব্যবহার করুন (Please keep content respectful).';
+  if (PHONE_RE.test(text)) return 'নিরাপত্তার জন্য ফোন নম্বর পোস্ট করা নিষেধ (Phone numbers are not allowed).';
+  if (LINK_RE.test(text)) return 'স্প্যাম প্রতিরোধে ওয়েব লিংক দেওয়া যাবে না (External links are not allowed).';
+  return '';
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function computeTrendingScore(p) {
+  const r = p.reactions || {};
+  const totalReacts = (r.heart || 0) + (r.hug || 0) + (r.insight || 0) + (r.wow || 0);
+  const commentWeight = (Array.isArray(p.comments) ? p.comments.length : 0) * 3;
+  const ageHours = Math.max(0.5, (Date.now() - (p.createdAt || Date.now())) / (3600 * 1000));
+  return (totalReacts + commentWeight + 1) / Math.pow(ageHours + 2, 1.15);
+}
+
+function toPublicPost(p, includeComments = false) {
+  const base = {
+    id: p.id,
+    category: p.category,
+    theme: p.theme || 'paper',
+    title: p.title || '',
+    body: p.body,
+    authorTag: p.authorTag || 'নামহীন',
+    pinned: Boolean(p.pinned),
+    reactions: {
+      heart: Number(p.reactions && p.reactions.heart) || 0,
+      hug: Number(p.reactions && p.reactions.hug) || 0,
+      insight: Number(p.reactions && p.reactions.insight) || 0,
+      wow: Number(p.reactions && p.reactions.wow) || 0
+    },
+    commentCount: Array.isArray(p.comments) ? p.comments.length : 0,
+    views: Number(p.views) || 0,
+    createdAt: p.createdAt
+  };
+  if (includeComments) {
+    base.comments = (Array.isArray(p.comments) ? p.comments : []).map((c) => ({
+      id: c.id,
+      parentId: c.parentId || null,
+      replyTo: c.replyTo || '',
+      body: c.body,
+      authorTag: c.authorTag || 'নামহীন',
+      createdAt: c.createdAt
+    }));
+  }
+  return base;
+}
+
+// ============================================================
+// EXPRESS MIDDLEWARE & ROUTES
+// ============================================================
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '24kb' }));
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+
+const rawIndexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+
+app.get('/', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('text/html; charset=utf-8').send(rawIndexHtml);
+});
+
+// Dynamic SEO-rendered single confession permalink (/post/:id)
+app.get('/post/:id', (req, res) => {
+  const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
+  res.setHeader('Cache-Control', 'no-cache');
+  if (!post) {
+    return res.status(404).type('text/html; charset=utf-8').send(rawIndexHtml);
+  }
+  const pageTitle = post.title ? `${post.title} — ${SITE_NAME}` : `Story #${post.id} — ${SITE_NAME}`;
+  const snippet = post.body.slice(0, 155).replace(/\s+/g, ' ');
+  const canonical = `${SITE_URL}/post/${encodeURIComponent(post.id)}`;
+  const html = rawIndexHtml
+    .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(pageTitle)}</title>`)
+    .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escapeHtml(snippet)}" />`)
+    .replace(/<link rel="canonical" href="[^"]*" \/>/, `<link rel="canonical" href="${canonical}" />`)
+    .replace(/<meta property="og:title" content="[^"]*" \/>/, `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`)
+    .replace(/<meta property="og:description" content="[^"]*" \/>/, `<meta property="og:description" content="${escapeHtml(snippet)}" />`)
+    .replace(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${canonical}" />`)
+    .replace('data-initial-post=""', `data-initial-post="${escapeHtml(post.id)}"`);
+  return res.type('text/html; charset=utf-8').send(html);
+});
+
+app.get('/about', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'about.html')));
+app.get('/guidelines', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'guidelines.html')));
+app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
+app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
+app.get('/contact', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'contact.html')));
+
+app.get('/admin', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+app.get('/robots.txt', (_req, res) => {
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+});
+
+app.get('/sitemap.xml', (_req, res) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const staticUrls = ['/', '/about', '/guidelines', '/privacy', '/terms', '/contact'].map((p) => ({
+    loc: `${SITE_URL}${p}`,
+    lastmod: today,
+    priority: p === '/' ? '1.0' : '0.6'
+  }));
+  const postUrls = posts
+    .filter((p) => isPostPublic(p))
+    .slice(0, 500)
+    .map((p) => ({
+      loc: `${SITE_URL}/post/${encodeURIComponent(p.id)}`,
+      lastmod: new Date(p.createdAt || Date.now()).toISOString().slice(0, 10),
+      priority: '0.8'
+    }));
+  const xml = [...staticUrls, ...postUrls]
+    .map((u) => `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${u.lastmod}</lastmod>\n    <priority>${u.priority}</priority>\n  </url>`)
+    .join('\n');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${xml}\n</urlset>`);
+});
+
+app.use(express.static(path.join(__dirname, 'public'), { index: false }));
+
+// ============================================================
+// PUBLIC CONFESSION WALL REST API
+// ============================================================
+app.get('/api/posts', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const tab = String(req.query.tab || 'trending').toLowerCase();
+  const category = String(req.query.category || 'all').toLowerCase();
+  const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.max(1, Math.min(30, parseInt(req.query.limit, 10) || 12));
+
+  let list = posts.filter((p) => isPostPublic(p));
+  if (tab === 'advice') {
+    list = list.filter((p) => p.category === 'advice');
+  } else if (category !== 'all' && VALID_CATEGORIES.has(category)) {
+    list = list.filter((p) => p.category === category);
+  }
+
+  if (q) {
+    list = list.filter((p) => `${p.title || ''} ${p.body || ''} ${p.authorTag || ''}`.toLowerCase().includes(q));
+  }
+
+  const sorted = [...list].sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+    if (tab === 'latest') return (b.createdAt || 0) - (a.createdAt || 0);
+    return computeTrendingScore(b) - computeTrendingScore(a);
+  });
+
+  const total = sorted.length;
+  const start = (page - 1) * limit;
+  const slice = sorted.slice(start, start + limit).map((p) => toPublicPost(p, false));
+  return res.json({
+    ok: true,
+    posts: slice,
+    total,
+    page,
+    hasMore: start + limit < total
+  });
+});
+
+app.get('/api/posts/:id', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
+  if (!post) return res.status(404).json({ error: 'Post not found.' });
+  post.views = (Number(post.views) || 0) + 1;
+  postsDirty = true;
+  return res.json({ ok: true, post: toPublicPost(post, true) });
+});
+
+app.post('/api/posts', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ip = getClientIp(req);
+  const ipHash = hashIp(ip);
+  if (isIpBanned(ipHash)) {
+    return res.status(403).json({ error: 'আপনার আইপি সাময়িকভাবে সীমিত করা হয়েছে (Temporarily restricted).' });
+  }
+  if (!checkRateLimit(`post:${ipHash}`, 4, 10 * 60 * 1000)) {
+    return res.status(429).json({ error: 'অনেক দ্রুত পোস্ট করছেন—কিছুক্ষণ পর আবার চেষ্টা করুন।' });
+  }
+
+  const category = String((req.body && req.body.category) || 'secret').trim().toLowerCase();
+  const rawTheme = String((req.body && req.body.theme) || 'paper').trim().toLowerCase();
+  const title = String((req.body && req.body.title) || '').trim().slice(0, 90);
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 1200);
+  const rawAuthor = String((req.body && (req.body.authorTag || req.body.alias)) || '').trim().slice(0, 32);
+  const authorTag = rawAuthor || 'নামহীন';
+
+  if (body.length < 15) {
+    return res.status(400).json({ error: 'কমপক্ষে ১৫ অক্ষরের মধ্যে আপনার মনের কথা লিখুন।' });
+  }
+  const err = validateContent(`${title} ${body} ${authorTag}`);
+  if (err) return res.status(400).json({ error: err });
+
+  const id = `mk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const status = appSettings.requirePostApproval ? 'pending' : 'approved';
+  const authUser = getUserByToken(extractBearer(req));
+  const newPost = {
+    id,
+    category: VALID_CATEGORIES.has(category) ? category : 'secret',
+    theme: isValidThemeOrHex(rawTheme) ? rawTheme : 'paper',
+    title,
+    body,
+    authorTag,
+    ownerUsername: authUser ? authUser.username.toLowerCase() : '',
+    status,
+    pinned: false,
+    reactions: { heart: 0, hug: 0, insight: 0, wow: 0 },
+    comments: [],
+    views: 1,
+    reports: 0,
+    hidden: false,
+    ipHash,
+    ipMask: maskIp(ip),
+    createdAt: Date.now()
+  };
+
+  posts.unshift(newPost);
+  if (posts.length > MAX_POSTS) posts.length = MAX_POSTS;
+  savePostsToDisk(false);
+  return res.status(201).json({ ok: true, pending: status === 'pending', post: toPublicPost(newPost, true) });
+});
+
+app.post('/api/posts/:id/react', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`react:${ipHash}`, 40, 60 * 1000)) {
+    return res.status(429).json({ error: 'Too many reactions.' });
+  }
+  const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
+  if (!post) return res.status(404).json({ error: 'Post not found.' });
+
+  const type = String((req.body && req.body.type) || '').trim();
+  const delta = Number(req.body && req.body.delta) === -1 ? -1 : 1;
+  if (!VALID_REACTIONS.has(type)) return res.status(400).json({ error: 'Invalid reaction.' });
+
+  if (!post.reactions) post.reactions = { heart: 0, hug: 0, insight: 0, wow: 0 };
+  post.reactions[type] = Math.max(0, (Number(post.reactions[type]) || 0) + delta);
+  postsDirty = true;
+  return res.json({ ok: true, reactions: post.reactions });
+});
+
+app.post('/api/posts/:id/comments', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ip = getClientIp(req);
+  const ipHash = hashIp(ip);
+  if (isIpBanned(ipHash)) {
+    return res.status(403).json({ error: 'আপনার আইপি সাময়িকভাবে সীমিত করা হয়েছে।' });
+  }
+  if (!checkRateLimit(`cmt:${ipHash}`, 12, 5 * 60 * 1000)) {
+    return res.status(429).json({ error: 'একটু ধীরে কমেন্ট করুন।' });
+  }
+
+  const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
+  if (!post) return res.status(404).json({ error: 'Post not found.' });
+
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 500);
+  const authorTag = String((req.body && req.body.authorTag) || '').trim().slice(0, 28) || 'নামহীন';
+  if (body.length < 3) return res.status(400).json({ error: 'কমপক্ষে ৩ অক্ষরের পরামর্শ বা কমেন্ট লিখুন।' });
+
+  const err = validateContent(`${body} ${authorTag}`);
+  if (err) return res.status(400).json({ error: err });
+
+  if (!Array.isArray(post.comments)) post.comments = [];
+  if (post.comments.length >= MAX_COMMENTS_PER_POST) {
+    return res.status(400).json({ error: 'এই পোস্টে সর্বোচ্চ কমেন্ট পূর্ণ হয়ে গেছে।' });
+  }
+
+  let parentId = null;
+  let replyTo = '';
+  const rawParentId = String((req.body && req.body.parentId) || '').trim().slice(0, 40);
+  if (rawParentId) {
+    const target = post.comments.find((c) => c.id === rawParentId);
+    if (target) {
+      // Keep threads cleanly 2 levels deep while preserving who is being replied to
+      parentId = target.parentId || target.id;
+      replyTo = String(target.authorTag || 'নামহীন').slice(0, 28);
+    }
+  }
+
+  const comment = {
+    id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+    parentId,
+    replyTo,
+    body,
+    authorTag,
+    ipHash,
+    ipMask: maskIp(ip),
+    createdAt: Date.now()
+  };
+  post.comments.push(comment);
+  savePostsToDisk(false);
+  return res.status(201).json({
+    ok: true,
+    comment: {
+      id: comment.id,
+      parentId: comment.parentId,
+      replyTo: comment.replyTo,
+      body: comment.body,
+      authorTag: comment.authorTag,
+      createdAt: comment.createdAt
+    },
+    commentCount: post.comments.length
+  });
+});
+
+app.post('/api/posts/:id/report', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`rep:${ipHash}:${req.params.id}`, 1, 10 * 60 * 1000)) {
+    return res.json({ ok: true, alreadyReported: true });
+  }
+  const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
+  if (!post) return res.status(404).json({ error: 'Post not found.' });
+  post.reports = (Number(post.reports) || 0) + 1;
+  if (post.reports >= 5) post.hidden = true;
+  savePostsToDisk(false);
+  return res.json({ ok: true });
+});
+
+// ============================================================
+// ADMIN MODERATION API
+// ============================================================
+function requireAdminPin(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const pin = String(req.headers['x-admin-pin'] || '').trim();
+  if (pin !== currentAdminPin) {
+    res.status(401).json({ error: 'Invalid PIN' });
+    return false;
+  }
+  return true;
+}
+
+app.get('/api/admin/stats', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const todayTs = startOfDay.getTime();
+
+  let totalComments = 0;
+  let reportedCount = 0;
+  let hiddenCount = 0;
+  let pendingCount = 0;
+  let todayPosts = 0;
+  for (const p of posts) {
+    totalComments += Array.isArray(p.comments) ? p.comments.length : 0;
+    if (p.status === 'pending' && !p.hidden) pendingCount += 1;
+    if ((p.reports || 0) > 0 && !p.hidden) reportedCount += 1;
+    if (p.hidden) hiddenCount += 1;
+    if ((p.createdAt || 0) >= todayTs) todayPosts += 1;
+  }
+
+  return res.json({
+    ok: true,
+    totalPosts: posts.length,
+    todayPosts,
+    totalComments,
+    pendingCount,
+    reportedCount,
+    hiddenCount,
+    requirePostApproval: appSettings.requirePostApproval,
+    bannedIpsCount: bannedIps.size,
+    memoryMB: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+    uptimeSeconds: Math.floor(process.uptime())
+  });
+});
+
+app.get('/api/admin/posts', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const filter = String(req.query.filter || 'all').toLowerCase();
+  const q = String(req.query.q || '').trim().toLowerCase();
+  let list = posts;
+  if (filter === 'pending') list = list.filter((p) => p.status === 'pending' && !p.hidden);
+  else if (filter === 'reported') list = list.filter((p) => (p.reports || 0) > 0);
+  else if (filter === 'hidden') list = list.filter((p) => p.hidden);
+  else if (filter === 'pinned') list = list.filter((p) => p.pinned);
+  if (q) list = list.filter((p) => `${p.id} ${p.title} ${p.body} ${p.authorTag}`.toLowerCase().includes(q));
+
+  return res.json({
+    ok: true,
+    posts: list.slice(0, 100).map((p) => ({
+      ...toPublicPost(p, false),
+      status: p.status === 'pending' ? 'pending' : 'approved',
+      reports: p.reports || 0,
+      hidden: Boolean(p.hidden),
+      ipHash: p.ipHash || '',
+      ipMask: p.ipMask || ''
+    }))
+  });
+});
+
+app.post('/api/admin/posts/:id/approve', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const post = posts.find((p) => p.id === req.params.id);
+  if (!post) return res.status(404).json({ error: 'Not found' });
+  post.status = 'approved';
+  post.hidden = false;
+  savePostsToDisk(false);
+  return res.json({ ok: true, status: 'approved' });
+});
+
+app.post('/api/admin/settings/approval', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  appSettings.requirePostApproval = Boolean(req.body && req.body.enabled);
+  saveSettingsToDisk(false);
+  return res.json({ ok: true, requirePostApproval: appSettings.requirePostApproval });
+});
+
+app.post('/api/admin/posts/:id/pin', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const post = posts.find((p) => p.id === req.params.id);
+  if (!post) return res.status(404).json({ error: 'Not found' });
+  post.pinned = !post.pinned;
+  savePostsToDisk(false);
+  return res.json({ ok: true, pinned: post.pinned });
+});
+
+app.post('/api/admin/posts/:id/hide', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const post = posts.find((p) => p.id === req.params.id);
+  if (!post) return res.status(404).json({ error: 'Not found' });
+  post.hidden = !post.hidden;
+  if (!post.hidden) post.reports = 0;
+  savePostsToDisk(false);
+  return res.json({ ok: true, hidden: post.hidden });
+});
+
+app.delete('/api/admin/posts/:id', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const idx = posts.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Not found' });
+  posts.splice(idx, 1);
+  savePostsToDisk(false);
+  return res.json({ ok: true });
+});
+
+app.post('/api/admin/ban', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const ipHash = String((req.body && req.body.ipHash) || '').trim();
+  const ipMask = String((req.body && req.body.ipMask) || '').trim() || ipHash;
+  const hours = Math.max(1, Math.min(8760, Number((req.body && req.body.hours) || 24)));
+  if (!ipHash) return res.status(400).json({ error: 'ipHash required' });
+  bannedIps.set(ipHash, { ipHash, ipMask, until: Date.now() + hours * 3600 * 1000 });
+  saveBansToDisk(false);
+  return res.json({ ok: true });
+});
+
+app.post('/api/admin/unban', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const ipHash = String((req.body && req.body.ipHash) || '').trim();
+  bannedIps.delete(ipHash);
+  saveBansToDisk(false);
+  return res.json({ ok: true });
+});
+
+app.get('/api/admin/bans', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  return res.json({ ok: true, bans: Array.from(bannedIps.values()) });
+});
+
+// ============================================================
+// USERNAME-ONLY AUTH REST API (Required for Chat & Friends)
+// ============================================================
+app.post('/api/auth/register', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`auth:${ipHash}`, 12, 60 * 1000)) {
+    return res.status(429).json({ error: 'অনেকবার চেষ্টা করেছেন—১ মিনিট পর চেষ্টা করুন।' });
+  }
+  const email = String((req.body && req.body.email) || '').trim().toLowerCase().slice(0, 120);
+  const username = String((req.body && req.body.username) || '').trim();
+  const password = String((req.body && req.body.password) || '');
+  if (email) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      return res.status(400).json({ error: 'সঠিক একটি ইমেইল এড্রেস দিন অথবা খালি রাখুন।' });
+    }
+    for (const existing of usersByUsername.values()) {
+      if (existing.email && existing.email.toLowerCase() === email) {
+        return res.status(409).json({ error: 'এই ইমেইল দিয়ে ইতিমধ্যেই একটি একাউন্ট খোলা আছে।' });
+      }
+    }
+  }
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+    return res.status(400).json({ error: 'ইউজারনেম ৩–২০ অক্ষরের (ইংরেজি অক্ষর, সংখ্যা বা _) হতে হবে।' });
+  }
+  const lower = username.toLowerCase();
+  if (usersByUsername.has(lower)) {
+    return res.status(409).json({ error: 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে।' });
+  }
+  if (password.length < 6 || password.length > 64) {
+    return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
+  }
+  const displayName = String((req.body && req.body.displayName) || '').trim().slice(0, 24) || username;
+  const avatar = normalizeAvatar(req.body && req.body.avatar, username);
+  const salt = crypto.randomBytes(16).toString('hex');
+  const passwordHash = hashPassword(password, salt);
+  const recoveryCode = generateRecoveryCode();
+  const user = { email, username, displayName, bio: '', city: '', birthYear: null, avatar, salt, passwordHash, recoveryCode, friends: [], createdAt: Date.now() };
+  usersByUsername.set(lower, user);
+  const token = crypto.randomBytes(32).toString('hex');
+  sessionsByToken.set(token, { usernameLower: lower, createdAt: Date.now() });
+  saveUsersToDisk(false);
+  return res.json({ ok: true, token, user: toPublicUser(user), recoveryCode });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`auth:${ipHash}`, 12, 60 * 1000)) {
+    return res.status(429).json({ error: 'অনেকবার চেষ্টা করেছেন—১ মিনিট পর চেষ্টা করুন।' });
+  }
+  const username = String((req.body && req.body.username) || '').trim();
+  const password = String((req.body && req.body.password) || '');
+  const lower = username.toLowerCase();
+  const user = usersByUsername.get(lower);
+  if (!user || !verifyPassword(password, user.salt, user.passwordHash)) {
+    return res.status(401).json({ error: 'ইউজারনেম বা পাসওয়ার্ড ভুল হয়েছে।' });
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  sessionsByToken.set(token, { usernameLower: lower, createdAt: Date.now() });
+  saveUsersToDisk(false);
+  return res.json({ ok: true, token, user: toPublicUser(user) });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  return res.json({ ok: true, user: toPublicUser(user) });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = extractBearer(req);
+  if (token && sessionsByToken.delete(token)) saveUsersToDisk(false);
+  return res.json({ ok: true });
+});
+
+app.post('/api/auth/sync', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  if (req.body && typeof req.body.displayName === 'string') {
+    user.displayName = req.body.displayName.trim().slice(0, 24) || user.username;
+  }
+  if (req.body && typeof req.body.bio === 'string') {
+    const cleanBio = req.body.bio.trim().slice(0, 140);
+    const bioErr = cleanBio ? validateContent(cleanBio) : '';
+    if (bioErr) return res.status(400).json({ error: bioErr });
+    user.bio = cleanBio;
+  }
+  if (req.body && typeof req.body.city === 'string') {
+    user.city = req.body.city.trim().slice(0, 32);
+  }
+  if (req.body && typeof req.body.email === 'string') {
+    const newEmail = req.body.email.trim().toLowerCase().slice(0, 120);
+    if (newEmail) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail)) {
+        return res.status(400).json({ error: 'সঠিক একটি ইমেইল এড্রেস দিন অথবা খালি রাখুন।' });
+      }
+      for (const existing of usersByUsername.values()) {
+        if (existing.username.toLowerCase() !== user.username.toLowerCase() && existing.email && existing.email.toLowerCase() === newEmail) {
+          return res.status(409).json({ error: 'এই ইমেইলটি অন্য একাউন্টে ব্যবহৃত হচ্ছে।' });
+        }
+      }
+    }
+    user.email = newEmail;
+  }
+  if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'birthYear')) {
+    const rawY = req.body.birthYear;
+    if (rawY === '' || rawY === null || rawY === undefined) {
+      user.birthYear = null;
+    } else {
+      const y = parseInt(rawY, 10);
+      const maxYear = new Date().getFullYear() - 18;
+      if (Number.isInteger(y) && y >= 1945 && y <= maxYear) {
+        user.birthYear = y;
+      } else {
+        return res.status(400).json({ error: `জন্মসাল ১৯৪৫ থেকে ${maxYear}-এর মধ্যে হতে হবে (১৮+)।` });
+      }
+    }
+  }
+  if (req.body && (req.body.avatar === 'boy' || req.body.avatar === 'girl')) {
+    user.avatar = req.body.avatar;
+  }
+  if (req.body && Array.isArray(req.body.friends)) {
+    user.friends = sanitizeFriends(req.body.friends, user.username.toLowerCase());
+  }
+  saveUsersToDisk(false);
+  return res.json({ ok: true, user: toPublicUser(user) });
+});
+
+app.post('/api/auth/change-password', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const currentPassword = String((req.body && req.body.currentPassword) || '');
+  const newPassword = String((req.body && req.body.newPassword) || '');
+  if (!verifyPassword(currentPassword, user.salt, user.passwordHash)) {
+    return res.status(401).json({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' });
+  }
+  if (newPassword.length < 6 || newPassword.length > 64) {
+    return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  user.salt = salt;
+  user.passwordHash = hashPassword(newPassword, salt);
+  saveUsersToDisk(false);
+  return res.json({ ok: true });
+});
+
+app.post('/api/auth/unfriend', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const targetLower = String((req.body && req.body.username) || '').trim().toLowerCase();
+  if (!targetLower) return res.status(400).json({ error: 'Username required' });
+  const myLower = user.username.toLowerCase();
+  user.friends = (Array.isArray(user.friends) ? user.friends : []).filter((f) => f.username.toLowerCase() !== targetLower);
+  const other = usersByUsername.get(targetLower);
+  if (other && Array.isArray(other.friends)) {
+    other.friends = other.friends.filter((f) => f.username.toLowerCase() !== myLower);
+  }
+  saveUsersToDisk(false);
+  return res.json({ ok: true, friends: user.friends });
+});
+
+app.get('/api/auth/my-posts', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const myLower = user.username.toLowerCase();
+  const mine = posts.filter((p) => p.ownerUsername === myLower && !p.hidden);
+  let totalSupport = 0;
+  mine.forEach((p) => {
+    const r = p.reactions || {};
+    totalSupport += (r.heart || 0) + (r.hug || 0) + (r.insight || 0) + (r.wow || 0);
+  });
+  return res.json({
+    ok: true,
+    totalSupport,
+    posts: mine.slice(0, 60).map((p) => ({
+      ...toPublicPost(p, false),
+      status: p.status === 'pending' ? 'pending' : 'approved'
+    }))
+  });
+});
+
+app.delete('/api/posts/:id', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const myLower = user.username.toLowerCase();
+  const idx = posts.findIndex((p) => p.id === req.params.id && p.ownerUsername === myLower);
+  if (idx === -1) return res.status(404).json({ error: 'Post not found.' });
+  posts.splice(idx, 1);
+  savePostsToDisk(false);
+  return res.json({ ok: true });
+});
+
+// Persistent Friend Direct Message (DM) REST API
+app.get('/api/dm/:username', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const targetLower = String(req.params.username || '').trim().toLowerCase();
+  if (!areFriends(user, targetLower)) {
+    return res.status(403).json({ error: 'শুধুমাত্র বন্ধুদের সাথে ডাইরেক্ট চ্যাট করা যাবে।' });
+  }
+  const targetUser = usersByUsername.get(targetLower);
+  const key = dmPairKey(user.username, targetLower);
+  const messages = dmsByPair.get(key) || [];
+  const onlineSid = onlineByUser.get(targetLower);
+  const isOnline = Boolean(onlineSid && io.sockets.sockets.has(onlineSid));
+  return res.json({
+    ok: true,
+    friend: targetUser
+      ? { username: targetUser.username, displayName: targetUser.displayName || targetUser.username, avatar: normalizeAvatar(targetUser.avatar, targetUser.username), online: isOnline }
+      : { username: targetLower, displayName: targetLower, avatar: normalizeAvatar('', targetLower), online: isOnline },
+    messages: messages.slice(-80)
+  });
+});
+
+app.post('/api/dm/:username', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const targetLower = String(req.params.username || '').trim().toLowerCase();
+  if (!areFriends(user, targetLower)) {
+    return res.status(403).json({ error: 'শুধুমাত্র বন্ধুদের সাথে ডাইরেক্ট চ্যাট করা যাবে।' });
+  }
+  const text = String((req.body && req.body.text) || '').trim().slice(0, 800);
+  if (!text) return res.status(400).json({ error: 'মেসেজ লিখুন।' });
+  const err = validateContent(text);
+  if (err) return res.status(400).json({ error: err });
+
+  const msg = {
+    id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+    from: user.username,
+    fromDisplayName: user.displayName || user.username,
+    text,
+    ts: Date.now()
+  };
+  const key = dmPairKey(user.username, targetLower);
+  const list = dmsByPair.get(key) || [];
+  list.push(msg);
+  if (list.length > 100) list.splice(0, list.length - 100);
+  dmsByPair.set(key, list);
+  dmsDirty = true;
+  saveDmsToDisk(false);
+
+  const targetSid = onlineByUser.get(targetLower);
+  const targetSock = targetSid ? io.sockets.sockets.get(targetSid) : null;
+  if (targetSock) {
+    targetSock.emit('dm_receive', {
+      from: user.username,
+      fromDisplayName: user.displayName || user.username,
+      fromAvatar: normalizeAvatar(user.avatar, user.username),
+      message: msg
+    });
+  }
+  return res.status(201).json({ ok: true, message: msg });
+});
+
+// Email OTP Password Recovery (Resend HTTPS API or local preview fallback)
+const passwordResetOtps = new Map(); // emailLower -> { code, usernameLower, expiresAt, attempts }
+
+async function sendResetOtpEmail(toEmail, username, otp) {
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  const from = (process.env.MAIL_FROM || `${SITE_NAME} <onboarding@resend.dev>`).trim();
+  if (!apiKey) {
+    console.log(`[Email OTP - Dev Mode] To: ${toEmail} (@${username}) | Code: ${otp}`);
+    return { sent: false };
+  }
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from,
+        to: [toEmail],
+        subject: `${SITE_NAME} — Password Reset Code: ${otp}`,
+        html: `<div style="font-family:sans-serif;max-width:460px;margin:0 auto;padding:24px;border:1px solid #e4e4e7;border-radius:12px;">
+          <h2 style="margin:0 0 12px;color:#09090b;">${escapeHtml(SITE_NAME)} Password Recovery</h2>
+          <p style="color:#27272a;font-size:15px;">Hello <strong>@${escapeHtml(username)}</strong>,</p>
+          <p style="color:#27272a;font-size:15px;">Use this 6-digit verification code to reset your password (valid for 10 minutes):</p>
+          <div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:14px;background:#f4f4f5;border-radius:10px;text-align:center;color:#09090b;margin:16px 0;">${otp}</div>
+          <p style="color:#71717a;font-size:13px;">If you did not request this, you can safely ignore this email.</p>
+        </div>`
+      })
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      console.error('[Email OTP Resend Rejected]', res.status, errBody.slice(0, 240));
+      return { sent: false };
+    }
+    return { sent: true };
+  } catch (e) {
+    console.error('[Email OTP Send Error]', e && e.message);
+    return { sent: false };
+  }
+}
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`forgot:${ipHash}`, 5, 15 * 60 * 1000)) {
+    return res.status(429).json({ error: 'অনেকবার কোড চেয়েছেন—১৫ মিনিট পর আবার চেষ্টা করুন।' });
+  }
+  const email = String((req.body && req.body.email) || '').trim().toLowerCase().slice(0, 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return res.status(400).json({ error: 'সঠিক একটি ইমেইল এড্রেস দিন।' });
+  }
+  let foundUser = null;
+  for (const u of usersByUsername.values()) {
+    if (u.email && u.email.toLowerCase() === email) {
+      foundUser = u;
+      break;
+    }
+  }
+  if (!foundUser) {
+    return res.status(404).json({ error: 'এই ইমেইলের সাথে কোনো একাউন্ট পাওয়া যায়নি।' });
+  }
+  const otp = String(crypto.randomInt(100000, 1000000));
+  passwordResetOtps.set(email, {
+    code: otp,
+    usernameLower: foundUser.username.toLowerCase(),
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    attempts: 0
+  });
+  const mailResult = await sendResetOtpEmail(email, foundUser.username, otp);
+  const payload = {
+    ok: true,
+    emailSent: mailResult.sent,
+    usernameHint: foundUser.username,
+    message: mailResult.sent
+      ? 'আপনার ইমেইলে ৬ সংখ্যার ভেরিফিকেশন কোড পাঠানো হয়েছে!'
+      : 'ইমেইল সার্ভার (RESEND_API_KEY) সেট করা না থাকায় লোকাল টেস্ট কোড নিচে দেখানো হলো।'
+  };
+  if (!mailResult.sent) payload.devOtp = otp;
+  return res.json(payload);
+});
+
+app.post('/api/auth/reset-password', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`reset:${ipHash}`, 6, 15 * 60 * 1000)) {
+    return res.status(429).json({ error: 'অনেকবার চেষ্টা করেছেন—১৫ মিনিট পর আবার চেষ্টা করুন।' });
+  }
+  const newPass = String((req.body && req.body.newPassword) || '');
+  if (newPass.length < 6 || newPass.length > 64) {
+    return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
+  }
+
+  const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+  const otp = String((req.body && req.body.otp) || '').trim();
+  let user = null;
+  let lower = '';
+
+  if (email && otp) {
+    const rec = passwordResetOtps.get(email);
+    if (!rec || Date.now() > rec.expiresAt) {
+      passwordResetOtps.delete(email);
+      return res.status(401).json({ error: 'কোডটির মেয়াদ শেষ হয়ে গেছে—নতুন কোড নিন।' });
+    }
+    rec.attempts += 1;
+    if (rec.attempts > 5) {
+      passwordResetOtps.delete(email);
+      return res.status(429).json({ error: 'অনেকবার ভুল কোড দিয়েছেন—নতুন কোড নিন।' });
+    }
+    if (rec.code !== otp) {
+      return res.status(401).json({ error: '৬ সংখ্যার কোডটি সঠিক নয়।' });
+    }
+    lower = rec.usernameLower;
+    user = usersByUsername.get(lower);
+    passwordResetOtps.delete(email);
+  } else {
+    const username = String((req.body && req.body.username) || '').trim();
+    const code = String((req.body && req.body.recoveryCode) || '').trim().toUpperCase();
+    lower = username.toLowerCase();
+    const cand = usersByUsername.get(lower);
+    if (cand && cand.recoveryCode && cand.recoveryCode.toUpperCase() === code) {
+      user = cand;
+    }
+  }
+
+  if (!user) {
+    return res.status(401).json({ error: 'ইমেইল বা ভেরিফিকেশন কোড সঠিক নয়।' });
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  user.salt = salt;
+  user.passwordHash = hashPassword(newPass, salt);
+  for (const [tok, sess] of sessionsByToken.entries()) {
+    if (sess.usernameLower === lower) sessionsByToken.delete(tok);
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  sessionsByToken.set(token, { usernameLower: lower, createdAt: Date.now() });
+  saveUsersToDisk(false);
+  return res.json({ ok: true, token, user: toPublicUser(user) });
+});
+
+// ============================================================
+// LOGGED-IN + GUEST 1-ON-1 RANDOM CHAT & FRIENDS (SOCKET.IO)
+// ============================================================
+// Organic live online counter (3,100 to 6,200, moves ±25..180 every 20s)
+const DISPLAY_MIN = 3100;
+const DISPLAY_MAX = 6200;
+const DISPLAY_MAX_STEP = 180;
+let displayBaseOnline = 3600 + Math.floor(Math.random() * 1400);
+let displayTrend = 1;
+
+function getDisplayedOnlineCount() {
+  const realCount = io.engine ? io.engine.clientsCount : io.sockets.sockets.size;
+  return Math.max(DISPLAY_MIN, Math.min(DISPLAY_MAX, displayBaseOnline + realCount));
+}
+
+const chatQueue = []; // { socketId, usernameLower, lastPartnerId, interests, region }
+const chatRooms = new Map(); // roomId -> [sidA, sidB]
+const chatUsers = new Map(); // socketId -> { isGuest, usernameLower, username, displayName, avatar, roomId, partnerId, lastPartnerId, msgTs }
+const onlineByUser = new Map(); // usernameLower -> socketId
+const pendingReconnects = new Map(); // roomId -> { partnerSocketId, timer }
+const resumeWaiting = new Map(); // roomId -> { socketId, timer }
+const RECONNECT_GRACE_MS = 10000;
+
+function broadcastChatStats() {
+  io.emit('chat_stats', {
+    onlineMembers: getDisplayedOnlineCount(),
+    realOnline: io.sockets.sockets.size,
+    activeRooms: chatRooms.size
+  });
+}
+
+setInterval(() => {
+  if (displayBaseOnline >= DISPLAY_MAX - 350) displayTrend = -1;
+  else if (displayBaseOnline <= DISPLAY_MIN + 350) displayTrend = 1;
+  else if (Math.random() < 0.35) displayTrend *= -1;
+  const step = 25 + Math.floor(Math.random() * (DISPLAY_MAX_STEP - 25 + 1));
+  const dir = Math.random() < 0.72 ? displayTrend : -displayTrend;
+  displayBaseOnline = Math.max(DISPLAY_MIN, Math.min(DISPLAY_MAX, displayBaseOnline + dir * step));
+  broadcastChatStats();
+}, 20 * 1000).unref();
+
+function cancelPendingForSocket(sid) {
+  for (const [rId, p] of pendingReconnects.entries()) {
+    if (p.partnerSocketId === sid) {
+      clearTimeout(p.timer);
+      pendingReconnects.delete(rId);
+    }
+  }
+  for (const [rId, w] of resumeWaiting.entries()) {
+    if (w.socketId === sid) {
+      clearTimeout(w.timer);
+      resumeWaiting.delete(rId);
+    }
+  }
+}
+
+function removeFromChatQueue(sid) {
+  const idx = chatQueue.findIndex((e) => e.socketId === sid);
+  if (idx !== -1) chatQueue.splice(idx, 1);
+}
+
+function leaveChatRoom(sid, notify = true) {
+  cancelPendingForSocket(sid);
+  const st = chatUsers.get(sid);
+  if (!st || !st.roomId) return;
+  const { roomId, partnerId } = st;
+  const sock = io.sockets.sockets.get(sid);
+  if (sock) sock.leave(roomId);
+  st.roomId = null;
+  st.partnerId = null;
+  st.lastPartnerId = partnerId || st.lastPartnerId;
+  chatRooms.delete(roomId);
+
+  if (partnerId) {
+    const pSock = io.sockets.sockets.get(partnerId);
+    const pSt = chatUsers.get(partnerId);
+    if (pSock) {
+      pSock.leave(roomId);
+      if (notify) pSock.emit('partner_disconnected');
+    }
+    if (pSt) {
+      pSt.roomId = null;
+      pSt.partnerId = null;
+      pSt.lastPartnerId = sid;
+    }
+  }
+  broadcastChatStats();
+}
+
+function addMutualFriends(lowerA, lowerB) {
+  const uA = usersByUsername.get(lowerA);
+  const uB = usersByUsername.get(lowerB);
+  if (!uA || !uB || lowerA === lowerB) return;
+  if (!Array.isArray(uA.friends)) uA.friends = [];
+  if (!Array.isArray(uB.friends)) uB.friends = [];
+  if (!uA.friends.some((f) => f.username.toLowerCase() === lowerB)) {
+    uA.friends.unshift({ username: uB.username, displayName: uB.displayName || uB.username, avatar: normalizeAvatar(uB.avatar, uB.username), addedAt: Date.now() });
+  }
+  if (!uB.friends.some((f) => f.username.toLowerCase() === lowerA)) {
+    uB.friends.unshift({ username: uA.username, displayName: uA.displayName || uA.username, avatar: normalizeAvatar(uA.avatar, uA.username), addedAt: Date.now() });
+  }
+  saveUsersToDisk(false);
+}
+
+io.on('connection', (socket) => {
+  broadcastChatStats();
+
+  function getOrCreateChatState() {
+    let st = chatUsers.get(socket.id);
+    if (!st) {
+      st = {
+        isGuest: true,
+        usernameLower: `guest_${socket.id}`,
+        username: '',
+        displayName: 'Stranger',
+        avatar: normalizeAvatar('', socket.id),
+        roomId: null,
+        partnerId: null,
+        lastPartnerId: null,
+        msgTs: []
+      };
+      chatUsers.set(socket.id, st);
+    }
+    return st;
+  }
+
+  socket.on('auth_socket', (payload = {}) => {
+    const user = getUserByToken(payload.token);
+    const prev = chatUsers.get(socket.id);
+    if (prev && !prev.isGuest && onlineByUser.get(prev.usernameLower) === socket.id) {
+      onlineByUser.delete(prev.usernameLower);
+    }
+    if (!user) {
+      if (prev && !prev.isGuest) {
+        removeFromChatQueue(socket.id);
+        leaveChatRoom(socket.id, true);
+        chatUsers.delete(socket.id);
+      }
+      socket.emit('auth_state', { authenticated: false });
+      broadcastChatStats();
+      return;
+    }
+    const lower = user.username.toLowerCase();
+    chatUsers.set(socket.id, {
+      isGuest: false,
+      usernameLower: lower,
+      username: user.username,
+      displayName: user.displayName || user.username,
+      avatar: normalizeAvatar(user.avatar, user.username),
+      roomId: prev ? prev.roomId : null,
+      partnerId: prev ? prev.partnerId : null,
+      lastPartnerId: prev ? prev.lastPartnerId : null,
+      msgTs: prev ? prev.msgTs : []
+    });
+    onlineByUser.set(lower, socket.id);
+    socket.emit('auth_state', { authenticated: true, user: toPublicUser(user) });
+    broadcastChatStats();
+  });
+
+  function requireSocketAuth() {
+    const st = chatUsers.get(socket.id);
+    if (!st || st.isGuest) {
+      socket.emit('auth_required', { message: 'বন্ধু বানাতে লগইন প্রয়োজন।' });
+      return null;
+    }
+    return st;
+  }
+
+  socket.on('find_stranger', (payload = {}) => {
+    const st = getOrCreateChatState();
+    leaveChatRoom(socket.id, true);
+    removeFromChatQueue(socket.id);
+
+    const interests = Array.isArray(payload.interests)
+      ? [...new Set(payload.interests.map((x) => String(x || '').trim().toLowerCase().replace(/^#/, '').slice(0, 20)).filter(Boolean))].slice(0, 5)
+      : [];
+    const region = ['bd', 'global', 'all'].includes(String(payload.region || '').toLowerCase())
+      ? String(payload.region).toLowerCase()
+      : 'all';
+
+    // Score candidates: prefer shared interests & matching region, still connect anyone waiting
+    let bestIdx = -1;
+    let bestScore = -1;
+    let bestCommon = [];
+    for (let i = 0; i < chatQueue.length; i++) {
+      const c = chatQueue[i];
+      if (c.socketId === socket.id || (!st.isGuest && c.usernameLower === st.usernameLower) || !io.sockets.sockets.has(c.socketId)) continue;
+      let score = 1;
+      if (c.socketId !== st.lastPartnerId) score += 2;
+      if (region === 'all' || c.region === 'all' || c.region === region) score += 3;
+      const common = interests.filter((t) => Array.isArray(c.interests) && c.interests.includes(t));
+      score += common.length * 10;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+        bestCommon = common;
+      }
+    }
+
+    if (bestIdx !== -1) {
+      const partner = chatQueue.splice(bestIdx, 1)[0];
+      const pSock = io.sockets.sockets.get(partner.socketId);
+      const pSt = chatUsers.get(partner.socketId);
+      if (pSock && pSt) {
+        const roomId = `mkchat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        socket.join(roomId);
+        pSock.join(roomId);
+        chatRooms.set(roomId, [socket.id, partner.socketId]);
+        st.roomId = roomId; st.partnerId = partner.socketId;
+        pSt.roomId = roomId; pSt.partnerId = socket.id;
+        const uMe = !st.isGuest ? usersByUsername.get(st.usernameLower) : null;
+        const uP = !pSt.isGuest ? usersByUsername.get(pSt.usernameLower) : null;
+        socket.emit('matched', {
+          roomId,
+          partner: { isGuest: Boolean(pSt.isGuest), username: pSt.username || '', displayName: pSt.displayName, avatar: pSt.avatar, city: (uP && uP.city) || '' },
+          commonInterests: bestCommon,
+          isFriendChat: false
+        });
+        pSock.emit('matched', {
+          roomId,
+          partner: { isGuest: Boolean(st.isGuest), username: st.username || '', displayName: st.displayName, avatar: st.avatar, city: (uMe && uMe.city) || '' },
+          commonInterests: bestCommon,
+          isFriendChat: false
+        });
+        broadcastChatStats();
+        return;
+      }
+    }
+    chatQueue.push({ socketId: socket.id, usernameLower: st.usernameLower, lastPartnerId: st.lastPartnerId, interests, region });
+    socket.emit('searching');
+  });
+
+  socket.on('cancel_search', () => {
+    removeFromChatQueue(socket.id);
+    socket.emit('search_cancelled');
+  });
+
+  socket.on('leave_chat', () => {
+    removeFromChatQueue(socket.id);
+    leaveChatRoom(socket.id, true);
+  });
+
+  socket.on('send_message', (payload = {}) => {
+    const st = chatUsers.get(socket.id);
+    if (!st || !st.roomId || !st.partnerId) return;
+    const text = String(payload.text || '').trim().slice(0, 800);
+    if (!text) return;
+    const now = Date.now();
+    st.msgTs = st.msgTs.filter((ts) => now - ts < 5000);
+    if (st.msgTs.length >= 7) {
+      socket.emit('chat_notice', { text: 'একটু ধীরে মেসেজ পাঠান।' });
+      return;
+    }
+    st.msgTs.push(now);
+    const err = validateContent(text);
+    if (err) {
+      socket.emit('chat_notice', { text: err });
+      return;
+    }
+    const pSock = io.sockets.sockets.get(st.partnerId);
+    if (!pSock) {
+      leaveChatRoom(socket.id, false);
+      socket.emit('partner_disconnected');
+      return;
+    }
+    pSock.emit('receive_message', { text, timestamp: now });
+  });
+
+  socket.on('typing', (isTyping) => {
+    const st = chatUsers.get(socket.id);
+    if (!st || !st.partnerId) return;
+    const pSock = io.sockets.sockets.get(st.partnerId);
+    if (pSock) pSock.emit('partner_typing', Boolean(isTyping));
+  });
+
+  socket.on('mark_seen', () => {
+    const st = chatUsers.get(socket.id);
+    if (!st || !st.partnerId) return;
+    const pSock = io.sockets.sockets.get(st.partnerId);
+    if (pSock) pSock.emit('messages_seen');
+  });
+
+  socket.on('friend_request', () => {
+    const st = requireSocketAuth();
+    if (!st || !st.partnerId) return;
+    const pSt = chatUsers.get(st.partnerId);
+    const pSock = io.sockets.sockets.get(st.partnerId);
+    if (!pSt || pSt.isGuest) {
+      socket.emit('chat_notice', { text: 'পার্টনার লগইন করা নেই—শুধু লগইন ইউজারদের বন্ধু করা যায়।' });
+      return;
+    }
+    if (pSock) {
+      pSock.emit('friend_request_received', { username: st.username, displayName: st.displayName, avatar: st.avatar });
+      socket.emit('friend_request_sent');
+    }
+  });
+
+  socket.on('friend_request_accept', () => {
+    const st = requireSocketAuth();
+    if (!st || !st.partnerId) return;
+    const pSt = chatUsers.get(st.partnerId);
+    const pSock = io.sockets.sockets.get(st.partnerId);
+    if (!pSt || pSt.isGuest || !pSock) return;
+    addMutualFriends(st.usernameLower, pSt.usernameLower);
+    const uMe = usersByUsername.get(st.usernameLower);
+    const uPartner = usersByUsername.get(pSt.usernameLower);
+    socket.emit('friend_accepted', { friends: uMe ? uMe.friends : [] });
+    pSock.emit('friend_accepted', { friends: uPartner ? uPartner.friends : [] });
+  });
+
+  socket.on('friend_request_decline', () => {
+    const st = chatUsers.get(socket.id);
+    if (!st || !st.partnerId) return;
+    const pSock = io.sockets.sockets.get(st.partnerId);
+    if (pSock) pSock.emit('friend_declined');
+  });
+
+  socket.on('check_friends_online', (payload = {}) => {
+    const st = requireSocketAuth();
+    if (!st) return;
+    const names = Array.isArray(payload.usernames) ? payload.usernames.slice(0, 100) : [];
+    const online = names.filter((n) => {
+      const sid = onlineByUser.get(String(n || '').toLowerCase());
+      return Boolean(sid && io.sockets.sockets.has(sid));
+    });
+    socket.emit('friends_online_status', { online });
+  });
+
+  socket.on('friend_direct_invite', (payload = {}) => {
+    const st = requireSocketAuth();
+    if (!st) return;
+    const targetLower = String(payload.username || '').trim().toLowerCase();
+    const targetSid = onlineByUser.get(targetLower);
+    const targetSock = targetSid ? io.sockets.sockets.get(targetSid) : null;
+    if (!targetSock || targetSid === socket.id) {
+      socket.emit('friend_invite_offline');
+      return;
+    }
+    targetSock.emit('friend_direct_invite_received', { username: st.username, displayName: st.displayName, avatar: st.avatar });
+    socket.emit('friend_invite_sent');
+  });
+
+  socket.on('friend_direct_accept', (payload = {}) => {
+    const st = requireSocketAuth();
+    if (!st) return;
+    const fromLower = String(payload.username || '').trim().toLowerCase();
+    const fromSid = onlineByUser.get(fromLower);
+    const fromSock = fromSid ? io.sockets.sockets.get(fromSid) : null;
+    const fromSt = fromSid ? chatUsers.get(fromSid) : null;
+    if (!fromSock || !fromSt || fromSid === socket.id) {
+      socket.emit('friend_invite_offline');
+      return;
+    }
+    removeFromChatQueue(socket.id);
+    removeFromChatQueue(fromSid);
+    leaveChatRoom(socket.id, true);
+    leaveChatRoom(fromSid, true);
+
+    const roomId = `mkf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    socket.join(roomId);
+    fromSock.join(roomId);
+    chatRooms.set(roomId, [socket.id, fromSid]);
+    st.roomId = roomId; st.partnerId = fromSid;
+    fromSt.roomId = roomId; fromSt.partnerId = socket.id;
+
+    socket.emit('matched', { roomId, partner: { username: fromSt.username, displayName: fromSt.displayName, avatar: fromSt.avatar }, isFriendChat: true });
+    fromSock.emit('matched', { roomId, partner: { username: st.username, displayName: st.displayName, avatar: st.avatar }, isFriendChat: true });
+    broadcastChatStats();
+  });
+
+  socket.on('resume_room', (payload = {}) => {
+    const roomId = String(payload.roomId || '').trim().slice(0, 64);
+    const st = getOrCreateChatState();
+    if (!roomId || !st || st.roomId) return;
+
+    // Case 1: Partner stayed online during brief network blip
+    const pending = pendingReconnects.get(roomId);
+    if (pending && pending.partnerSocketId !== socket.id) {
+      clearTimeout(pending.timer);
+      pendingReconnects.delete(roomId);
+      const pSock = io.sockets.sockets.get(pending.partnerSocketId);
+      const pSt = chatUsers.get(pending.partnerSocketId);
+      const pBusy = !pSt || Boolean(pSt.roomId) || chatQueue.some((e) => e.socketId === pending.partnerSocketId);
+      if (pSock && pSt && !pBusy) {
+        socket.join(roomId);
+        pSock.join(roomId);
+        chatRooms.set(roomId, [socket.id, pSock.id]);
+        st.roomId = roomId; st.partnerId = pSock.id;
+        pSt.roomId = roomId; pSt.partnerId = socket.id;
+        socket.emit('room_resumed', { roomId });
+        pSock.emit('room_resumed', { roomId });
+        broadcastChatStats();
+        return;
+      }
+      socket.emit('partner_disconnected');
+      return;
+    }
+
+    // Case 2: Both reconnecting after server restart
+    const waiting = resumeWaiting.get(roomId);
+    if (waiting && waiting.socketId !== socket.id) {
+      clearTimeout(waiting.timer);
+      resumeWaiting.delete(roomId);
+      const pSock = io.sockets.sockets.get(waiting.socketId);
+      const pSt = chatUsers.get(waiting.socketId);
+      const pBusy = !pSt || Boolean(pSt.roomId) || chatQueue.some((e) => e.socketId === waiting.socketId);
+      if (pSock && pSt && !pBusy) {
+        socket.join(roomId);
+        pSock.join(roomId);
+        chatRooms.set(roomId, [socket.id, pSock.id]);
+        st.roomId = roomId; st.partnerId = pSock.id;
+        pSt.roomId = roomId; pSt.partnerId = socket.id;
+        socket.emit('room_resumed', { roomId });
+        pSock.emit('room_resumed', { roomId });
+        broadcastChatStats();
+        return;
+      }
+      socket.emit('partner_disconnected');
+      return;
+    }
+
+    // First user back after server restart — wait up to 10s for partner
+    if (waiting) clearTimeout(waiting.timer);
+    const timer = setTimeout(() => {
+      const w = resumeWaiting.get(roomId);
+      if (w && w.socketId === socket.id) {
+        resumeWaiting.delete(roomId);
+        const stNow = chatUsers.get(socket.id);
+        const inQ = chatQueue.some((e) => e.socketId === socket.id);
+        if (stNow && !stNow.roomId && !inQ) socket.emit('partner_disconnected');
+      }
+    }, RECONNECT_GRACE_MS);
+    resumeWaiting.set(roomId, { socketId: socket.id, timer });
+  });
+
+  socket.on('disconnect', () => {
+    const st = chatUsers.get(socket.id);
+    if (st && !st.isGuest && onlineByUser.get(st.usernameLower) === socket.id) {
+      onlineByUser.delete(st.usernameLower);
+    }
+    cancelPendingForSocket(socket.id);
+    removeFromChatQueue(socket.id);
+
+    // 10s grace period for active chat room so brief mobile/WiFi drops seamlessly recover!
+    if (st && st.roomId && st.partnerId) {
+      const roomId = st.roomId;
+      const partnerId = st.partnerId;
+      const pSock = io.sockets.sockets.get(partnerId);
+      const pSt = chatUsers.get(partnerId);
+      chatRooms.delete(roomId);
+      if (pSock && pSt) {
+        pSt.roomId = null;
+        pSt.partnerId = null;
+        pSock.emit('partner_reconnecting');
+        const existing = pendingReconnects.get(roomId);
+        if (existing) clearTimeout(existing.timer);
+        const timer = setTimeout(() => {
+          const p = pendingReconnects.get(roomId);
+          if (p && p.partnerSocketId === partnerId) {
+            pendingReconnects.delete(roomId);
+            const ps = io.sockets.sockets.get(partnerId);
+            const pst = chatUsers.get(partnerId);
+            const inQ = chatQueue.some((e) => e.socketId === partnerId);
+            if (ps && pst && !pst.roomId && !inQ) {
+              ps.leave(roomId);
+              ps.emit('partner_disconnected');
+            }
+          }
+        }, RECONNECT_GRACE_MS);
+        pendingReconnects.set(roomId, { partnerSocketId: partnerId, timer });
+      }
+    }
+    chatUsers.delete(socket.id);
+    broadcastChatStats();
+  });
+});
+
+app.get('/health', (_req, res) => res.json({ status: 'ok', posts: posts.length, users: usersByUsername.size }));
+
+server.listen(PORT, () => {
+  console.log(`${SITE_NAME} server listening on ${PORT}`);
+});

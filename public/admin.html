@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Two Strangers+ · Admin Control</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css?v=17" />
+  <style>
+    .adm-shell { max-width: 980px; margin: 24px auto; padding: 0 16px 48px; }
+    .adm-card { background: var(--card); border: 1px solid var(--border-strong); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
+    .adm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+    .adm-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .adm-stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .adm-stat span { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .adm-stat strong { font-size: 1.35rem; color: var(--heading); }
+    .adm-toggle-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; }
+    .adm-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+    .adm-row { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .adm-row.is-pending { border-color: rgba(245, 158, 11, 0.5); }
+    .adm-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.78rem; color: var(--muted); }
+    .adm-row-body { font-size: 0.92rem; color: var(--text); white-space: pre-wrap; line-height: 1.6; }
+    .adm-row-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .adm-btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--card); color: var(--heading); font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+    .adm-btn.danger { color: #f87171; border-color: rgba(239, 68, 68, 0.35); }
+    .adm-btn.approve { background: #10b981; color: #052e16; border-color: #10b981; }
+    .adm-btn.accent { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+    .adm-badge { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
+    .adm-badge.pending { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    .adm-badge.approved { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+    @media (max-width: 760px) { .adm-grid { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <main class="adm-shell">
+    <div id="loginBox" class="adm-card" style="max-width:400px;margin:80px auto;">
+      <h1 style="font-size:1.25rem;margin-bottom:8px;color:var(--heading);">Two Strangers+ Admin</h1>
+      <p style="font-size:0.84rem;color:var(--muted);margin-bottom:14px;">Enter your Admin PIN to approve pending posts, pin stories, and manage reports.</p>
+      <form id="pinForm" style="display:flex;flex-direction:column;gap:10px;">
+        <input type="password" id="pinInput" class="text-input" placeholder="Admin PIN" required />
+        <p id="pinErr" class="error-msg hidden"></p>
+        <button type="submit" class="btn-primary">Unlock Panel</button>
+      </form>
+    </div>
+
+    <div id="panelBox" class="adm-card hidden">
+      <div class="adm-head">
+        <div>
+          <h1 style="font-size:1.25rem;color:var(--heading);">Two Strangers+ · Admin Control</h1>
+          <p style="font-size:0.78rem;color:var(--muted);" id="serverMeta">—</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="refreshBtn" class="adm-btn">Refresh</button>
+          <button type="button" id="lockBtn" class="adm-btn danger">Lock</button>
+        </div>
+      </div>
+
+      <div class="adm-grid">
+        <div class="adm-stat"><span>Pending Approval</span><strong id="stPending" style="color:#fbbf24;">0</strong></div>
+        <div class="adm-stat"><span>Total Posts</span><strong id="stPosts">0</strong></div>
+        <div class="adm-stat"><span>Today's Posts</span><strong id="stToday">0</strong></div>
+        <div class="adm-stat"><span>Comments</span><strong id="stComments">0</strong></div>
+        <div class="adm-stat"><span>Reported</span><strong id="stReported" style="color:#f87171;">0</strong></div>
+      </div>
+
+      <div class="adm-toggle-bar">
+        <div>
+          <strong style="color:var(--heading);font-size:0.9rem;">Post Approval Queue</strong>
+          <div style="font-size:0.78rem;color:var(--muted);" id="approvalDesc">New posts wait for Admin approval before appearing on the public wall.</div>
+        </div>
+        <button type="button" id="toggleApprovalBtn" class="adm-btn approve">Approval: ON</button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="adm-btn accent" data-filter="pending" id="tabPendingBtn">Pending (0)</button>
+        <button type="button" class="adm-btn" data-filter="all">All Posts</button>
+        <button type="button" class="adm-btn" data-filter="reported">Reported</button>
+        <button type="button" class="adm-btn" data-filter="pinned">Pinned</button>
+        <button type="button" class="adm-btn" data-filter="hidden">Hidden</button>
+        <button type="button" class="adm-btn" data-filter="bans">Banned IPs</button>
+        <input type="search" id="admSearch" class="text-input sm" style="max-width:220px;margin-left:auto;" placeholder="Search posts..." />
+      </div>
+
+      <div id="postsList" class="adm-list"></div>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      let pin = sessionStorage.getItem('mk_admin_pin') || '';
+      let filter = 'pending';
+      let requireApproval = true;
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+      async function api(url, opts = {}) {
+        const res = await fetch(url, {
+          ...opts,
+          headers: { 'Content-Type': 'application/json', 'x-admin-pin': pin, ...(opts.headers || {}) }
+        });
+        if (res.status === 401) throw new Error('unauthorized');
+        return res.json();
+      }
+
+      async function loadAll() {
+        try {
+          const [st, pl] = await Promise.all([
+            api('/api/admin/stats'),
+            api(`/api/admin/posts?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent($('admSearch').value.trim())}`)
+          ]);
+          $('loginBox').classList.add('hidden');
+          $('panelBox').classList.remove('hidden');
+          $('stPending').textContent = st.pendingCount || 0;
+          $('tabPendingBtn').textContent = `Pending (${st.pendingCount || 0})`;
+          $('stPosts').textContent = st.totalPosts;
+          $('stToday').textContent = st.todayPosts;
+          $('stComments').textContent = st.totalComments;
+          $('stReported').textContent = st.reportedCount;
+          $('serverMeta').textContent = `RAM: ${st.memoryMB} MB · Banned IPs: ${st.bannedIpsCount} · Uptime: ${Math.floor(st.uptimeSeconds / 60)}m`;
+
+          requireApproval = Boolean(st.requirePostApproval);
+          const tBtn = $('toggleApprovalBtn');
+          tBtn.textContent = requireApproval ? 'Approval: ON' : 'Approval: OFF (Instant)';
+          tBtn.className = requireApproval ? 'adm-btn approve' : 'adm-btn';
+          $('approvalDesc').textContent = requireApproval
+            ? 'New posts wait for Admin approval before appearing on the public wall.'
+            : 'New posts publish immediately without Admin review.';
+
+          const list = $('postsList');
+          list.innerHTML = '';
+
+          if (filter === 'bans') {
+            const bData = await api('/api/admin/bans');
+            const bans = bData.bans || [];
+            if (!bans.length) {
+              list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">No banned IPs right now.</div>';
+              return;
+            }
+            bans.forEach((b) => {
+              const row = document.createElement('div');
+              row.className = 'adm-row';
+              const untilStr = b.until ? new Date(b.until).toLocaleString() : 'Permanent';
+              row.innerHTML = `
+                <div class="adm-row-top">
+                  <span><strong>IP: ${esc(b.ipMask || b.ipHash)}</strong> · Hash: ${esc(b.ipHash)}</span>
+                  <span>Until: ${esc(untilStr)}</span>
+                </div>
+                <div class="adm-row-btns">
+                  <button type="button" class="adm-btn approve" data-act="unban">Unban IP</button>
+                </div>`;
+              row.querySelector('[data-act="unban"]').onclick = async () => {
+                await api('/api/admin/unban', { method: 'POST', body: JSON.stringify({ ipHash: b.ipHash }) });
+                loadAll();
+              };
+              list.appendChild(row);
+            });
+            return;
+          }
+
+          const rows = pl.posts || [];
+          if (!rows.length) {
+            list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">No posts in this view.</div>';
+            return;
+          }
+          rows.forEach((p) => {
+            const isPending = p.status === 'pending';
+            const row = document.createElement('div');
+            row.className = `adm-row${isPending ? ' is-pending' : ''}`;
+            row.innerHTML = `
+              <div class="adm-row-top">
+                <span>
+                  <span class="adm-badge ${isPending ? 'pending' : 'approved'}">${isPending ? 'Pending' : 'Live'}</span>
+                  <strong>#${esc(p.id)}</strong> · ${esc(p.category)} · ${esc(p.authorTag)} · Reports: <strong style="color:${p.reports ? '#f87171' : 'inherit'}">${p.reports}</strong>
+                  ${p.pinned ? '· PINNED' : ''} ${p.hidden ? '· HIDDEN' : ''}
+                </span>
+                <span>${esc(p.ipMask || 'seed')}</span>
+              </div>
+              ${p.title ? `<div style="font-weight:700;color:var(--heading);">${esc(p.title)}</div>` : ''}
+              <div class="adm-row-body">${esc(p.body)}</div>
+              <div class="adm-row-btns">
+                ${isPending ? `<button type="button" class="adm-btn approve" data-act="approve">Approve &amp; Publish</button>` : ''}
+                <button type="button" class="adm-btn" data-act="pin">${p.pinned ? 'Unpin' : 'Pin'}</button>
+                <button type="button" class="adm-btn" data-act="hide">${p.hidden ? 'Unhide' : 'Hide'}</button>
+                ${p.ipHash ? `<button type="button" class="adm-btn danger" data-act="ban">Ban IP (24h)</button>` : ''}
+                <button type="button" class="adm-btn danger" data-act="del">${isPending ? 'Reject & Delete' : 'Delete'}</button>
+              </div>`;
+            const appBtn = row.querySelector('[data-act="approve"]');
+            if (appBtn) appBtn.onclick = async () => { await api(`/api/admin/posts/${p.id}/approve`, { method: 'POST' }); loadAll(); };
+            row.querySelector('[data-act="pin"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/pin`, { method: 'POST' }); loadAll(); };
+            row.querySelector('[data-act="hide"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/hide`, { method: 'POST' }); loadAll(); };
+            row.querySelector('[data-act="del"]').onclick = async () => { if (confirm('Delete permanently?')) { await api(`/api/admin/posts/${p.id}`, { method: 'DELETE' }); loadAll(); } };
+            const banBtn = row.querySelector('[data-act="ban"]');
+            if (banBtn) banBtn.onclick = async () => { await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: p.ipHash, ipMask: p.ipMask, hours: 24 }) }); loadAll(); };
+            list.appendChild(row);
+          });
+        } catch {
+          sessionStorage.removeItem('mk_admin_pin');
+          $('loginBox').classList.remove('hidden');
+          $('panelBox').classList.add('hidden');
+          $('pinErr').textContent = 'Invalid PIN';
+          $('pinErr').classList.remove('hidden');
+        }
+      }
+
+      $('pinForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        pin = $('pinInput').value.trim();
+        sessionStorage.setItem('mk_admin_pin', pin);
+        $('pinErr').classList.add('hidden');
+        loadAll();
+      });
+      $('toggleApprovalBtn').addEventListener('click', async () => {
+        await api('/api/admin/settings/approval', { method: 'POST', body: JSON.stringify({ enabled: !requireApproval }) });
+        loadAll();
+      });
+      $('refreshBtn').addEventListener('click', loadAll);
+      $('lockBtn').addEventListener('click', () => { sessionStorage.removeItem('mk_admin_pin'); location.reload(); });
+      $('admSearch').addEventListener('input', () => loadAll());
+      document.querySelectorAll('[data-filter]').forEach((b) => {
+        b.addEventListener('click', () => {
+          filter = b.getAttribute('data-filter');
+          document.querySelectorAll('[data-filter]').forEach((x) => x.classList.toggle('accent', x === b));
+          loadAll();
+        });
+      });
+      if (pin) loadAll();
+    })();
+  </script>
+</body>
+</html>

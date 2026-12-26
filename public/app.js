@@ -1,0 +1,2356 @@
+(() => {
+  // Register ultra-light PWA Service Worker
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+
+  const I18N = {
+    bn: {
+      brandTitle: 'Two Strangers+',
+      brandSub: 'ওয়াল · র‍্যান্ডম চ্যাট',
+      navWall: 'ওয়াল',
+      navWrite: 'লিখুন',
+      navChat: 'চ্যাট',
+      navFriends: 'বন্ধু',
+      installApp: 'Install App',
+      installNow: 'ইনস্টল',
+      pwaBannerTitle: 'ফোনে Two Strangers+ অ্যাপ ইনস্টল করুন',
+      pwaBannerSub: 'মাত্র ৬০ KB · সুপার ফাস্ট · এক ক্লিকে হোমস্ক্রিন থেকে ওপেন করুন',
+      loginBtn: 'লগইন',
+      logoutBtn: 'লগআউট',
+      loginOrSignup: 'লগইন / একাউন্ট খুলুন',
+      writeBtn: 'মনের কথা লিখুন',
+      composePrompt: 'আপনার মনের না বলা কথা লিখুন...',
+      writeShort: 'লিখুন',
+      railDesc: 'লগইন ছাড়াই নিজের নামে বা নাম গোপন রেখে মনের কথা লিখুন ও পরামর্শ নিন। প্রতিটি পোস্ট অ্যাডমিন রিভিউয়ের পর প্রকাশিত হয়।',
+      heroBadge: 'পোস্ট করতে লগইন লাগে না · চ্যাট ও বন্ধুর জন্য লগইন',
+      heroTitle: 'না বলা কথাগুলো হালকা করুন, পরামর্শ নিন নিরাপদে।',
+      heroDesc: 'ভালোবাসা, ক্যাম্পাস, পরিবার কিংবা মনের যেকোনো গোপন কথা লিখুন নাম ছাড়াই—আর প্রতিটি গল্প ১ ক্লিকে ৩টি স্টাইলে সুন্দর স্টোরি কার্ড হিসেবে শেয়ার করুন।',
+      tabTrending: 'ট্রেন্ডিং',
+      tabLatest: 'নতুন',
+      tabAdvice: 'পরামর্শ চাই',
+      catAll: 'সব',
+      catLove: 'ভালোবাসা',
+      catCampus: 'ক্যাম্পাস',
+      catFamily: 'পরিবার',
+      catSecret: 'গোপন কথা',
+      catAdvice: 'পরামর্শ',
+      emptyText: 'এই ক্যাটাগরিতে এখনো কোনো পোস্ট পাওয়া যায়নি। প্রথম গল্পটি আপনিই লিখুন!',
+      loadMore: 'আরও গল্প দেখুন',
+      writeModalTitle: 'আপনার মনের কথা লিখুন',
+      lblCategory: 'ক্যাটাগরি বেছে নিন',
+      lblTheme: 'কার্ডের রঙ',
+      lblTitle: 'শিরোনাম (ঐচ্ছিক)',
+      lblBody: 'আপনার কথা',
+      lblAlias: 'আপনার নাম (খালি রাখলে "নামহীন" দেখাবে)',
+      safetyNote: 'পোস্টটি অ্যাডমিন অ্যাপ্রুভালের পর ওয়ালে দেখাবে',
+      publishBtn: 'পোস্ট করুন',
+      shareStory: 'Story কার্ড',
+      adviceHeading: 'পরামর্শ ও সহানুভূতি',
+      sendAdviceBtn: 'পরামর্শ দিন',
+      storyModalTitle: 'Story & Post কার্ড স্টুডিও',
+      downloadPng: 'ছবি ডাউনলোড (PNG)',
+      nativeShare: 'সরাসরি শেয়ার',
+      reactHeart: 'পাশে আছি',
+      reactHug: 'বুঝি',
+      reactInsight: 'ভালো লাগলো',
+      reactWow: 'অবাক',
+      commentsLabel: 'পরামর্শ',
+      pinned: 'পিন করা',
+      chatGateTitle: '১-অন-১ চ্যাট ও বন্ধু বানাতে লগইন করুন',
+      chatGateDesc: 'আপনি লগইন ছাড়াই ওয়ালে পোস্ট ও কমেন্ট করতে পারবেন। তবে রিয়েল-টাইম ১-অন-১ চ্যাট করতে ও বন্ধু বানাতে একাউন্টে লগইন করতে হবে।',
+      onlineNow: 'অনলাইন',
+      randomChatTitle: 'র‍্যান্ডম ১-অন-১ চ্যাট',
+      randomChatSub: 'নতুন কারও সাথে কথা বলুন—কথা ভালো লাগলে বন্ধু বানিয়ে পরেও চ্যাট করুন।',
+      lblRegion: 'রিজিয়ন',
+      regAll: 'সবাই',
+      regBd: 'বাংলাদেশ',
+      regGlobal: 'গ্লোবাল',
+      lblInterests: 'পছন্দের টপিক (ঐচ্ছিক)',
+      findNewStranger: 'নতুন পার্টনার খুঁজুন',
+      backToLobby: 'লবি',
+      friendsGateTitle: 'বন্ধু লিস্ট দেখতে লগইন করুন',
+      friendsGateDesc: 'লগইন করা মেম্বাররা চ্যাট থেকে বন্ধু বানাতে ও যেকোনো সময় সরাসরি ইনভাইট দিয়ে কথা বলতে পারবেন।',
+      myFriendsTitle: 'আমার বন্ধুরা',
+      editProfileBtn: 'এডিট',
+      statPosts: 'পোস্ট',
+      statFriends: 'বন্ধু',
+      statSupport: 'রিঅ্যাকশন',
+      ptabFriends: 'বন্ধুরা',
+      ptabPosts: 'আমার পোস্ট',
+      ptabSettings: 'সেটিংস',
+      noMyPosts: 'আপনি এখনো লগইন অবস্থায় কোনো পোস্ট করেননি।',
+      editProfileTitle: 'প্রোফাইল তথ্য',
+      saveProfileBtn: 'প্রোফাইল সেভ করুন',
+      changePassTitle: 'পাসওয়ার্ড পরিবর্তন',
+      changePassBtn: 'পাসওয়ার্ড আপডেট করুন',
+      noFriendsYet: 'এখনো কোনো বন্ধু নেই—১-অন-১ চ্যাটে কথা বলে "বন্ধু করুন" বাটনে ক্লিক করুন!',
+      addFriend: 'বন্ধু করুন',
+      startChatMatch: 'চ্যাট শুরু করুন',
+      nextMatch: 'পরের জন',
+      endChat: 'শেষ',
+      chatWelcome: 'উপরে "চ্যাট শুরু করুন" বাটনে ক্লিক করে অন্য কোনো লগইন করা মেম্বারের সাথে কথা বলুন।',
+      copied: 'পোস্টের লিংক কপি হয়েছে!',
+      reported: 'রিপোর্ট গৃহীত হয়েছে। ধন্যবাদ!',
+      posted: 'আপনার মনের কথা প্রকাশ হয়েছে!',
+      commented: 'আপনার পরামর্শ যোগ হয়েছে!',
+      noComments: 'এখনো কোনো পরামর্শ নেই—প্রথম সহানুভূতির কথাটি আপনিই লিখুন।'
+    },
+    en: {
+      brandTitle: 'Two Strangers+',
+      brandSub: 'Wall · Random Chat',
+      navWall: 'Wall',
+      navWrite: 'Write',
+      navChat: 'Chat',
+      navFriends: 'Friends',
+      installApp: 'Install App',
+      installNow: 'Install',
+      pwaBannerTitle: 'Install Two Strangers+ App',
+      pwaBannerSub: 'Under 60 KB · Super fast · Launch from your home screen',
+      loginBtn: 'Sign in',
+      logoutBtn: 'Sign out',
+      loginOrSignup: 'Sign in / Sign up',
+      writeBtn: 'Share Secret',
+      composePrompt: 'Write what is on your mind...',
+      writeShort: 'Post',
+      railDesc: 'Share anonymously or under your own name with zero login required. Every post goes live after Admin review.',
+      heroBadge: 'Post without login · Sign in for 1-on-1 Chat & Friends',
+      heroTitle: 'Share what you cannot say out loud, and get kind advice.',
+      heroDesc: 'Post about love, campus, family, or secrets anonymously—and export any story in 3 card styles with custom colors.',
+      tabTrending: 'Trending',
+      tabLatest: 'Latest',
+      tabAdvice: 'Need Advice',
+      catAll: 'All',
+      catLove: 'Love',
+      catCampus: 'Campus',
+      catFamily: 'Family',
+      catSecret: 'Secret',
+      catAdvice: 'Advice',
+      emptyText: 'No posts in this category yet. Be the first to share!',
+      loadMore: 'Load more stories',
+      writeModalTitle: 'Share your thoughts anonymously',
+      lblCategory: 'Choose category',
+      lblTheme: 'Card theme',
+      lblTitle: 'Short title (optional)',
+      lblBody: 'Your story',
+      lblAlias: 'Your name (leave blank for Anonymous)',
+      safetyNote: 'Posts appear on the wall after Admin approval',
+      publishBtn: 'Publish',
+      shareStory: 'Story Card',
+      adviceHeading: 'Anonymous Advice & Replies',
+      sendAdviceBtn: 'Post Advice',
+      storyModalTitle: 'Story & Post Card Studio',
+      downloadPng: 'Download (PNG)',
+      nativeShare: 'Share Directly',
+      reactHeart: 'Support',
+      reactHug: 'Relate',
+      reactInsight: 'Thoughtful',
+      reactWow: 'Whoa',
+      commentsLabel: 'Advice',
+      pinned: 'Pinned',
+      chatGateTitle: 'Sign in for 1-on-1 Chat & Friends',
+      chatGateDesc: 'Guests can post and comment anonymously anytime. Sign in with an account to chat 1-on-1 and add friends.',
+      onlineNow: 'online',
+      randomChatTitle: 'Random 1-on-1 Chat',
+      randomChatSub: 'Meet someone new right now—add them as a friend anytime to keep chatting later.',
+      lblRegion: 'Region',
+      regAll: 'Everyone',
+      regBd: 'Bangladesh',
+      regGlobal: 'Global',
+      lblInterests: 'Interests (optional)',
+      findNewStranger: 'Find New Stranger',
+      backToLobby: 'Lobby',
+      friendsGateTitle: 'Sign in to view your Friends',
+      friendsGateDesc: 'Logged-in members can add friends from chat and send direct 1-click chat invites anytime.',
+      myFriendsTitle: 'My Friends',
+      editProfileBtn: 'Edit',
+      statPosts: 'Posts',
+      statFriends: 'Friends',
+      statSupport: 'Reactions',
+      ptabFriends: 'Friends',
+      ptabPosts: 'My Posts',
+      ptabSettings: 'Settings',
+      noMyPosts: 'You have not posted while signed in yet.',
+      editProfileTitle: 'Profile Info',
+      saveProfileBtn: 'Save Profile',
+      changePassTitle: 'Change Password',
+      changePassBtn: 'Update Password',
+      noFriendsYet: 'No friends yet — meet someone in 1-on-1 Chat and tap Add Friend!',
+      addFriend: 'Add Friend',
+      startChatMatch: 'Start Chat',
+      nextMatch: 'Next',
+      endChat: 'End',
+      chatWelcome: 'Tap "Start Chat" above to match 1-on-1 with another logged-in member.',
+      copied: 'Post link copied!',
+      reported: 'Report submitted. Thank you!',
+      posted: 'Your confession is live!',
+      commented: 'Your advice was posted!',
+      noComments: 'No replies yet — be the first to offer kind advice.'
+    }
+  };
+
+  const CAT_LABELS = {
+    bn: { love: 'ভালোবাসা', campus: 'ক্যাম্পাস', family: 'পরিবার', secret: 'গোপন কথা', advice: 'পরামর্শ' },
+    en: { love: 'Love', campus: 'Campus', family: 'Family', secret: 'Secret', advice: 'Advice' }
+  };
+
+  let lang = localStorage.getItem('mk_lang') || 'bn';
+  let themeMode = localStorage.getItem('mk_theme') || 'light';
+  let activeView = 'wall';
+  let activeTab = 'trending';
+  let activeCat = 'all';
+  let searchQuery = '';
+  let currentPage = 1;
+  let loadedPosts = [];
+  let activeDetailPost = null;
+  let activeReplyParentId = null;
+  let activeReplyToName = '';
+  let resetTargetEmail = '';
+  let activeStoryPost = null;
+  let storyStyle = 'story916'; // 'story916' | 'square11' | 'poster45'
+  let storyTheme = 'paper';
+  let selectedWriteCat = 'secret';
+  let selectedWriteTheme = 'paper';
+
+  let authToken = localStorage.getItem('mk_token') || '';
+  let currentUser = null;
+  let authMode = 'login';
+  let regAvatar = 'boy';
+  let editProfileAvatar = 'boy';
+  let activeProfileTab = 'friends';
+  let myPostsCache = [];
+  let myPostsTotalSupport = 0;
+  let pendingUnfriendUser = null;
+  let onlineFriends = new Set();
+  let chatState = 'idle'; // idle | searching | connected | ended | dm
+  let activeRoomId = null;
+  let currentPartner = null;
+  let activeDmFriend = null;
+  let chatRegion = 'all';
+  let chatInterests = [];
+  let nextConfirmTimer = null;
+  let nextConfirmArmed = false;
+  let pendingInviteFrom = null;
+  let pendingDmOpenUser = null;
+  let deferredInstallPrompt = null;
+  let soundEnabled = localStorage.getItem('mk_sound') !== '0';
+
+  // Crisp Zero-Dependency Web Audio Tactile Sounds (React / Reply / Message)
+  let audioCtx = null;
+  function playUiSound(type) {
+    if (!soundEnabled) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      if (type === 'react') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(780, now + 0.065);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.09, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.start(now);
+        osc.stop(now + 0.085);
+      } else if (type === 'reply') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(587.33, now);
+        osc.frequency.setValueAtTime(880, now + 0.065);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.085, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.start(now);
+        osc.stop(now + 0.17);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.setValueAtTime(880, now + 0.07);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.075, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.start(now);
+        osc.stop(now + 0.16);
+      }
+    } catch {}
+  }
+
+  let myReactions = {};
+  try { myReactions = JSON.parse(localStorage.getItem('mk_reacts') || '{}') || {}; } catch { myReactions = {}; }
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    brandHomeLink: $('brandHomeLink'),
+    metaThemeColor: $('metaThemeColor'),
+    searchInput: $('searchInput'),
+    langToggleBtn: $('langToggleBtn'),
+    themeToggleBtn: $('themeToggleBtn'),
+    moonIcon: $('moonIcon'),
+    sunIcon: $('sunIcon'),
+    installAppBtn: $('installAppBtn'),
+    pwaBanner: $('pwaBanner'),
+    pwaBannerInstallBtn: $('pwaBannerInstallBtn'),
+    pwaBannerCloseBtn: $('pwaBannerCloseBtn'),
+    iosInstallModal: $('iosInstallModal'),
+    closeIosModalBtn: $('closeIosModalBtn'),
+    okIosModalBtn: $('okIosModalBtn'),
+
+    openAuthBtn: $('openAuthBtn'),
+    userChipBtn: $('userChipBtn'),
+    userChipAvatar: $('userChipAvatar'),
+    userChipName: $('userChipName'),
+    navFriendsCount: $('navFriendsCount'),
+
+    wallView: $('wallView'),
+    chatView: $('chatView'),
+    friendsView: $('friendsView'),
+    heroWriteBtn: $('heroWriteBtn'),
+    emptyWriteBtn: $('emptyWriteBtn'),
+    mnavWriteBtn: $('mnavWriteBtn'),
+    feedGrid: $('feedGrid'),
+    emptyState: $('emptyState'),
+    loadMoreBtn: $('loadMoreBtn'),
+
+    chatAuthGate: $('chatAuthGate'),
+    chatGateLoginBtn: $('chatGateLoginBtn'),
+    chatMemberBox: $('chatMemberBox'),
+    chatLobbyPane: $('chatLobbyPane'),
+    chatRoomPane: $('chatRoomPane'),
+    chatLobbyOnline: $('chatLobbyOnline'),
+    chatRegionPicker: $('chatRegionPicker'),
+    chatSelectedInterests: $('chatSelectedInterests'),
+    chatInterestInput: $('chatInterestInput'),
+    chatInterestPresets: $('chatInterestPresets'),
+    chatPeerAvatar: $('chatPeerAvatar'),
+    chatPeerName: $('chatPeerName'),
+    chatPeerSub: $('chatPeerSub'),
+    chatOnlineMembers: $('chatOnlineMembers'),
+    chatAddFriendBtn: $('chatAddFriendBtn'),
+    chatFindBtn: $('chatFindBtn'),
+    chatLeaveBtn: $('chatLeaveBtn'),
+    chatMessages: $('chatMessages'),
+    chatTypingBar: $('chatTypingBar'),
+    chatEndedBar: $('chatEndedBar'),
+    chatFindNewBtn: $('chatFindNewBtn'),
+    chatBackLobbyBtn: $('chatBackLobbyBtn'),
+    chatNextBtn: $('chatNextBtn'),
+    chatDiceBtn: $('chatDiceBtn'),
+    chatSendForm: $('chatSendForm'),
+    chatMsgInput: $('chatMsgInput'),
+    chatSendBtn: $('chatSendBtn'),
+
+    friendsAuthGate: $('friendsAuthGate'),
+    friendsGateLoginBtn: $('friendsGateLoginBtn'),
+    friendsMemberBox: $('friendsMemberBox'),
+    profileAvatar: $('profileAvatar'),
+    profileDisplayName: $('profileDisplayName'),
+    friendsProfileSub: $('friendsProfileSub'),
+    profileMeta: $('profileMeta'),
+    profileBioText: $('profileBioText'),
+    profileStatPosts: $('profileStatPosts'),
+    profileStatFriends: $('profileStatFriends'),
+    profileStatSupport: $('profileStatSupport'),
+    quickEditProfileBtn: $('quickEditProfileBtn'),
+    ptabFriendsPane: $('ptabFriendsPane'),
+    ptabPostsPane: $('ptabPostsPane'),
+    ptabSettingsPane: $('ptabSettingsPane'),
+    myPostsList: $('myPostsList'),
+    myPostsEmpty: $('myPostsEmpty'),
+    editProfileForm: $('editProfileForm'),
+    profileAvatarPicker: $('profileAvatarPicker'),
+    editDisplayName: $('editDisplayName'),
+    editCity: $('editCity'),
+    editBirthYear: $('editBirthYear'),
+    editEmail: $('editEmail'),
+    editBio: $('editBio'),
+    soundToggleBtn: $('soundToggleBtn'),
+    editProfileErr: $('editProfileErr'),
+    changePassForm: $('changePassForm'),
+    curPassInput: $('curPassInput'),
+    newPassInput: $('newPassInput'),
+    changePassErr: $('changePassErr'),
+    unfriendModal: $('unfriendModal'),
+    closeUnfriendModalBtn: $('closeUnfriendModalBtn'),
+    unfriendConfirmText: $('unfriendConfirmText'),
+    cancelUnfriendBtn: $('cancelUnfriendBtn'),
+    confirmUnfriendBtn: $('confirmUnfriendBtn'),
+    logoutBtn: $('logoutBtn'),
+    friendsListBox: $('friendsListBox'),
+    friendsEmptyBox: $('friendsEmptyBox'),
+    friendInviteBar: $('friendInviteBar'),
+    friendInviteText: $('friendInviteText'),
+    declineInviteBtn: $('declineInviteBtn'),
+    acceptInviteBtn: $('acceptInviteBtn'),
+
+    writeModal: $('writeModal'),
+    closeWriteModalBtn: $('closeWriteModalBtn'),
+    writeForm: $('writeForm'),
+    writeCatPicker: $('writeCatPicker'),
+    writeThemePicker: $('writeThemePicker'),
+    postTitleInput: $('postTitleInput'),
+    postBodyInput: $('postBodyInput'),
+    postAuthorInput: $('postAuthorInput'),
+    charCountText: $('charCountText'),
+    writeErrorMsg: $('writeErrorMsg'),
+    submitPostBtn: $('submitPostBtn'),
+
+    detailModal: $('detailModal'),
+    closeDetailModalBtn: $('closeDetailModalBtn'),
+    detailCatBadge: $('detailCatBadge'),
+    detailStoryBtn: $('detailStoryBtn'),
+    detailStoryCard: $('detailStoryCard'),
+    detailTitle: $('detailTitle'),
+    detailBody: $('detailBody'),
+    detailAuthor: $('detailAuthor'),
+    detailTime: $('detailTime'),
+    detailReactions: $('detailReactions'),
+    detailCommentCount: $('detailCommentCount'),
+    commentForm: $('commentForm'),
+    replyIndicatorBar: $('replyIndicatorBar'),
+    replyIndicatorText: $('replyIndicatorText'),
+    cancelReplyBtn: $('cancelReplyBtn'),
+    commentBodyInput: $('commentBodyInput'),
+    commentAuthorInput: $('commentAuthorInput'),
+    commentErrorMsg: $('commentErrorMsg'),
+    submitCommentBtn: $('submitCommentBtn'),
+    commentsList: $('commentsList'),
+
+    storyModal: $('storyModal'),
+    closeStoryModalBtn: $('closeStoryModalBtn'),
+    storyStylePicker: $('storyStylePicker'),
+    storyThemePicker: $('storyThemePicker'),
+    storyCanvas: $('storyCanvas'),
+    downloadStoryPngBtn: $('downloadStoryPngBtn'),
+    nativeShareStoryBtn: $('nativeShareStoryBtn'),
+
+    authModal: $('authModal'),
+    authModalTitle: $('authModalTitle'),
+    closeAuthModalBtn: $('closeAuthModalBtn'),
+    authMainPane: $('authMainPane'),
+    authTabLogin: $('authTabLogin'),
+    authTabRegister: $('authTabRegister'),
+    authForm: $('authForm'),
+    authEmailGroup: $('authEmailGroup'),
+    authEmail: $('authEmail'),
+    authUsername: $('authUsername'),
+    authDisplayGroup: $('authDisplayGroup'),
+    authDisplayName: $('authDisplayName'),
+    authAvatarGroup: $('authAvatarGroup'),
+    authAvatarPicker: $('authAvatarPicker'),
+    authPassword: $('authPassword'),
+    authErr: $('authErr'),
+    authSubmitBtn: $('authSubmitBtn'),
+    openResetPaneBtn: $('openResetPaneBtn'),
+    authResetPane: $('authResetPane'),
+    forgotForm: $('forgotForm'),
+    forgotEmail: $('forgotEmail'),
+    forgotErr: $('forgotErr'),
+    sendOtpBtn: $('sendOtpBtn'),
+    resetForm: $('resetForm'),
+    resetInfoMsg: $('resetInfoMsg'),
+    resetOtp: $('resetOtp'),
+    resetNewPass: $('resetNewPass'),
+    resetErr: $('resetErr'),
+    backToLoginBtn: $('backToLoginBtn'),
+    authRecoveryPane: $('authRecoveryPane'),
+    recoveryCodeBox: $('recoveryCodeBox'),
+    doneRecoveryBtn: $('doneRecoveryBtn'),
+    storyCustomColor: $('storyCustomColor'),
+    storyCustomSwatch: $('storyCustomSwatch'),
+    writeCustomColor: $('writeCustomColor'),
+    writeCustomSwatch: $('writeCustomSwatch'),
+    toast: $('toast')
+  };
+
+  function t(key) { return (I18N[lang] && I18N[lang][key]) || I18N.bn[key] || key; }
+  function escHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function avatarSvg(kind) {
+    return `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#${kind === 'girl' ? 'ico-avatar-girl' : 'ico-avatar-boy'}"></use></svg>`;
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    if (!el.toast) return;
+    clearTimeout(toastTimer);
+    el.toast.textContent = msg;
+    el.toast.classList.remove('hidden');
+    toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 2400);
+  }
+
+  // ============================================================
+  // PWA INSTALL LOGIC (Ultra-Light, Native 1-Click + iOS Fallback)
+  // ============================================================
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if (isStandalone || localStorage.getItem('mk_pwa_dismissed') === '1') {
+    if (el.pwaBanner) el.pwaBanner.classList.add('hidden');
+  }
+  if (isStandalone && el.installAppBtn) el.installAppBtn.classList.add('hidden');
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (el.installAppBtn) el.installAppBtn.classList.remove('hidden');
+    if (el.pwaBanner && localStorage.getItem('mk_pwa_dismissed') !== '1') el.pwaBanner.classList.remove('hidden');
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    if (el.installAppBtn) el.installAppBtn.classList.add('hidden');
+    if (el.pwaBanner) el.pwaBanner.classList.add('hidden');
+    showToast(lang === 'bn' ? 'Two Strangers+ অ্যাপ ইনস্টল হয়েছে!' : 'Two Strangers+ installed!');
+  });
+
+  function syncModalScrollLock() {
+    const anyOpen = [el.writeModal, el.detailModal, el.storyModal, el.authModal, el.iosInstallModal, el.unfriendModal]
+      .some((m) => m && !m.classList.contains('hidden'));
+    document.body.classList.toggle('modal-open', anyOpen);
+  }
+  function showModal(m) { if (m) { m.classList.remove('hidden'); syncModalScrollLock(); } }
+  function hideModal(m) { if (m) { m.classList.add('hidden'); syncModalScrollLock(); } }
+
+  async function triggerInstallApp() {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      try { await deferredInstallPrompt.userChoice; } catch {}
+      deferredInstallPrompt = null;
+      return;
+    }
+    showModal(el.iosInstallModal);
+  }
+
+  if (el.installAppBtn) el.installAppBtn.addEventListener('click', triggerInstallApp);
+  if (el.pwaBannerInstallBtn) el.pwaBannerInstallBtn.addEventListener('click', triggerInstallApp);
+  if (el.pwaBannerCloseBtn) {
+    el.pwaBannerCloseBtn.addEventListener('click', () => {
+      localStorage.setItem('mk_pwa_dismissed', '1');
+      if (el.pwaBanner) el.pwaBanner.classList.add('hidden');
+    });
+  }
+  if (el.closeIosModalBtn) el.closeIosModalBtn.addEventListener('click', () => hideModal(el.iosInstallModal));
+  if (el.okIosModalBtn) el.okIosModalBtn.addEventListener('click', () => hideModal(el.iosInstallModal));
+  if (el.iosInstallModal) el.iosInstallModal.addEventListener('click', (e) => { if (e.target === el.iosInstallModal) hideModal(el.iosInstallModal); });
+
+  // ============================================================
+  // VIEW SWITCHER (Wall / Chat / Friends)
+  // ============================================================
+  function switchView(view) {
+    activeView = view;
+    if (el.wallView) el.wallView.classList.toggle('hidden', view !== 'wall');
+    if (el.chatView) el.chatView.classList.toggle('hidden', view !== 'chat');
+    if (el.friendsView) el.friendsView.classList.toggle('hidden', view !== 'friends');
+    document.querySelectorAll('[data-view]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-view') === view);
+    });
+    if (view === 'friends' && currentUser) {
+      if (socket.connected) socket.emit('check_friends_online', { usernames: (currentUser.friends || []).map((f) => f.username) });
+      loadMyPosts();
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  document.querySelectorAll('[data-view]').forEach((b) => {
+    b.addEventListener('click', () => switchView(b.getAttribute('data-view')));
+  });
+  if (el.brandHomeLink) {
+    el.brandHomeLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      switchView('wall');
+    });
+  }
+
+  function applyTheme(mode) {
+    themeMode = mode === 'dark' ? 'dark' : 'light';
+    localStorage.setItem('mk_theme', themeMode);
+    document.documentElement.setAttribute('data-theme', themeMode);
+    if (el.metaThemeColor) el.metaThemeColor.setAttribute('content', themeMode === 'dark' ? '#0a0a0a' : '#ffffff');
+    if (el.moonIcon) el.moonIcon.classList.toggle('hidden', themeMode === 'dark');
+    if (el.sunIcon) el.sunIcon.classList.toggle('hidden', themeMode === 'light');
+  }
+
+  function applyLanguage() {
+    document.documentElement.lang = lang;
+    localStorage.setItem('mk_lang', lang);
+    if (el.langToggleBtn) el.langToggleBtn.textContent = lang === 'bn' ? 'EN' : 'বাংলা';
+    document.querySelectorAll('[data-i18n]').forEach((node) => {
+      const k = node.getAttribute('data-i18n');
+      if (k) node.textContent = t(k);
+    });
+    if (el.searchInput) el.searchInput.placeholder = lang === 'bn' ? 'গল্প বা টপিক খুঁজুন...' : 'Search stories...';
+    if (el.chatMsgInput) el.chatMsgInput.placeholder = lang === 'bn' ? 'মেসেজ লিখুন...' : 'Type a message...';
+    if (el.chatInterestInput) el.chatInterestInput.placeholder = lang === 'bn' ? 'টপিক লিখে Enter চাপুন (যেমন: music)...' : 'Type a topic + Enter (e.g. music)...';
+    renderFeed();
+    if (activeDetailPost) renderDetailModal(activeDetailPost);
+  }
+
+  function formatRelativeTime(ts) {
+    const sec = Math.max(1, Math.floor((Date.now() - (ts || Date.now())) / 1000));
+    if (lang === 'bn') {
+      if (sec < 60) return 'এইমাত্র';
+      const min = Math.floor(sec / 60);
+      if (min < 60) return `${min} মি. আগে`;
+      const hr = Math.floor(min / 60);
+      if (hr < 24) return `${hr} ঘণ্টা আগে`;
+      return `${Math.floor(hr / 24)} দিন আগে`;
+    }
+    if (sec < 60) return 'just now';
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m ago`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr}h ago`;
+    return `${Math.floor(hr / 24)}d ago`;
+  }
+
+  // ============================================================
+  // CONFESSION WALL FEED, REACTIONS & COMMENTS
+  // ============================================================
+  function buildReactionsBar(post) {
+    const row = document.createElement('div');
+    row.className = 'react-row';
+    const defs = [
+      { key: 'heart', icon: 'ico-heart', label: t('reactHeart') },
+      { key: 'hug', icon: 'ico-hug', label: t('reactHug') },
+      { key: 'insight', icon: 'ico-spark', label: t('reactInsight') },
+      { key: 'wow', icon: 'ico-wow', label: t('reactWow') }
+    ];
+    defs.forEach((d) => {
+      const rKey = `${post.id}:${d.key}`;
+      const isActive = Boolean(myReactions[rKey]);
+      const btn = document.createElement('button');
+      const count = (post.reactions && post.reactions[d.key]) || 0;
+      btn.type = 'button';
+      btn.className = `react-btn react-${d.key}${isActive ? ' reacted' : ''}`;
+      btn.title = d.label;
+      btn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#${d.icon}"></use></svg><span class="react-lbl">${d.label}</span><strong>${count}</strong>`;
+      btn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const wasActive = Boolean(myReactions[rKey]);
+        const delta = wasActive ? -1 : 1;
+        if (wasActive) delete myReactions[rKey];
+        else { myReactions[rKey] = true; playUiSound('react'); }
+        localStorage.setItem('mk_reacts', JSON.stringify(myReactions));
+        post.reactions[d.key] = Math.max(0, (post.reactions[d.key] || 0) + delta);
+        renderFeed();
+        if (activeDetailPost && activeDetailPost.id === post.id) renderDetailReactions(post);
+        try {
+          const res = await fetch(`/api/posts/${encodeURIComponent(post.id)}/react`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: d.key, delta })
+          });
+          const data = await res.json();
+          if (data && data.ok && data.reactions) {
+            post.reactions = data.reactions;
+            renderFeed();
+            if (activeDetailPost && activeDetailPost.id === post.id) renderDetailReactions(post);
+          }
+        } catch {}
+      });
+      row.appendChild(btn);
+    });
+    return row;
+  }
+
+  function createPostCard(post) {
+    const card = document.createElement('article');
+    const isHex = typeof post.theme === 'string' && /^#[0-9a-f]{6}$/i.test(post.theme);
+    card.className = `post-card ${isHex ? 'theme-paper' : `theme-${post.theme || 'paper'}`}`;
+    if (isHex) {
+      card.style.borderLeft = `3px solid ${post.theme}`;
+    }
+    const top = document.createElement('div');
+    top.className = 'card-top';
+
+    const authorLine = document.createElement('div');
+    authorLine.className = 'card-author-line';
+    const rawAuthorName = post.authorTag || 'নামহীন';
+    const initBadge = document.createElement('span');
+    initBadge.className = `author-init av-tone-${post.category || 'secret'}`;
+    initBadge.textContent = Array.from(rawAuthorName.trim())[0] || 'ন';
+    const authorStack = document.createElement('div');
+    authorStack.className = 'card-author-stack';
+    const author = document.createElement('span');
+    author.className = 'card-author';
+    author.textContent = rawAuthorName;
+    const time = document.createElement('span');
+    time.className = 'card-time';
+    time.textContent = formatRelativeTime(post.createdAt);
+    authorStack.appendChild(author);
+    authorStack.appendChild(time);
+    authorLine.appendChild(initBadge);
+    authorLine.appendChild(authorStack);
+
+    const badges = document.createElement('div');
+    badges.className = 'card-badges';
+    if (post.pinned) {
+      const pin = document.createElement('span');
+      pin.className = 'pin-badge';
+      pin.innerHTML = `<svg width="12" height="12" aria-hidden="true"><use href="#ico-pin"></use></svg><span>${t('pinned')}</span>`;
+      badges.appendChild(pin);
+    }
+    const cat = document.createElement('span');
+    cat.className = `cat-badge cat-${post.category || 'secret'}`;
+    cat.textContent = (CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) || post.category;
+    badges.appendChild(cat);
+
+    top.appendChild(authorLine);
+    top.appendChild(badges);
+    card.appendChild(top);
+
+    const clickArea = document.createElement('div');
+    clickArea.className = 'card-click-area';
+    clickArea.addEventListener('click', () => openPostDetail(post.id));
+    if (post.title) {
+      const h = document.createElement('h2');
+      h.className = 'card-title';
+      h.textContent = post.title;
+      clickArea.appendChild(h);
+    }
+    const p = document.createElement('p');
+    p.className = 'card-body';
+    p.textContent = post.body.length > 340 ? post.body.slice(0, 340) + '…' : post.body;
+    clickArea.appendChild(p);
+    card.appendChild(clickArea);
+
+    card.appendChild(buildReactionsBar(post));
+
+    const actions = document.createElement('div');
+    actions.className = 'card-foot';
+    const left = document.createElement('div');
+    left.className = 'card-foot-left';
+    const cmtBtn = document.createElement('button');
+    cmtBtn.type = 'button'; cmtBtn.className = 'card-act-btn';
+    cmtBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-comment"></use></svg><span>${t('commentsLabel')} (${post.commentCount || 0})</span>`;
+    cmtBtn.addEventListener('click', () => openPostDetail(post.id));
+    left.appendChild(cmtBtn);
+
+    const right = document.createElement('div');
+    right.className = 'card-foot-right';
+    const storyBtn = document.createElement('button');
+    storyBtn.type = 'button'; storyBtn.className = 'card-act-btn story-cta';
+    storyBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-story"></use></svg><span>${t('shareStory')}</span>`;
+    storyBtn.addEventListener('click', () => openStoryCardModal(post));
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button'; copyBtn.className = 'card-act-btn'; copyBtn.title = 'Copy link';
+    copyBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-link"></use></svg>`;
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard?.writeText(`${location.origin}/post/${encodeURIComponent(post.id)}`).catch(() => {});
+      showToast(t('copied'));
+    });
+
+    const repBtn = document.createElement('button');
+    repBtn.type = 'button'; repBtn.className = 'card-act-btn'; repBtn.title = 'Report';
+    repBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-flag"></use></svg>`;
+    repBtn.addEventListener('click', async () => {
+      try { await fetch(`/api/posts/${encodeURIComponent(post.id)}/report`, { method: 'POST' }); showToast(t('reported')); } catch {}
+    });
+
+    right.appendChild(storyBtn); right.appendChild(copyBtn); right.appendChild(repBtn);
+    actions.appendChild(left); actions.appendChild(right); card.appendChild(actions);
+    return card;
+  }
+
+  function renderFeed() {
+    if (!el.feedGrid) return;
+    el.feedGrid.innerHTML = '';
+    if (!loadedPosts.length) { if (el.emptyState) el.emptyState.classList.remove('hidden'); return; }
+    if (el.emptyState) el.emptyState.classList.add('hidden');
+    loadedPosts.forEach((p) => el.feedGrid.appendChild(createPostCard(p)));
+  }
+
+  async function fetchPosts(reset = true) {
+    if (reset) currentPage = 1;
+    const params = new URLSearchParams({ tab: activeTab, category: activeCat, q: searchQuery, page: String(currentPage), limit: '12' });
+    try {
+      const res = await fetch(`/api/posts?${params.toString()}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!data || !data.ok) return;
+      loadedPosts = reset ? data.posts : [...loadedPosts, ...data.posts];
+      renderFeed();
+      if (el.loadMoreBtn) el.loadMoreBtn.classList.toggle('hidden', !data.hasMore);
+    } catch {}
+  }
+
+  function renderDetailReactions(post) {
+    if (!el.detailReactions) return;
+    el.detailReactions.innerHTML = '';
+    el.detailReactions.appendChild(buildReactionsBar(post));
+  }
+
+  function setReplyTarget(comment) {
+    activeReplyParentId = comment.id;
+    activeReplyToName = comment.authorTag || 'নামহীন';
+    if (el.replyIndicatorText) {
+      el.replyIndicatorText.textContent = lang === 'bn'
+        ? `রিপ্লাই দিচ্ছেন: ${activeReplyToName}`
+        : `Replying to ${activeReplyToName}`;
+    }
+    if (el.replyIndicatorBar) el.replyIndicatorBar.classList.remove('hidden');
+    if (el.commentBodyInput) el.commentBodyInput.focus();
+  }
+
+  function clearReplyTarget() {
+    activeReplyParentId = null;
+    activeReplyToName = '';
+    if (el.replyIndicatorBar) el.replyIndicatorBar.classList.add('hidden');
+  }
+  if (el.cancelReplyBtn) el.cancelReplyBtn.addEventListener('click', clearReplyTarget);
+
+  function buildCommentNode(c) {
+    const box = document.createElement('div');
+    box.className = 'comment-item';
+    const txt = document.createElement('div');
+    txt.className = 'comment-body';
+    if (c.replyTo) {
+      const mention = document.createElement('span');
+      mention.className = 'reply-mention';
+      mention.textContent = `@${c.replyTo}`;
+      txt.appendChild(mention);
+    }
+    txt.appendChild(document.createTextNode(c.body));
+
+    const foot = document.createElement('div');
+    foot.className = 'comment-foot';
+    const meta = document.createElement('div');
+    meta.className = 'comment-meta';
+    meta.textContent = `${c.authorTag || 'নামহীন'} · ${formatRelativeTime(c.createdAt)}`;
+    const repBtn = document.createElement('button');
+    repBtn.type = 'button';
+    repBtn.className = 'comment-reply-btn';
+    repBtn.textContent = lang === 'bn' ? 'রিপ্লাই' : 'Reply';
+    repBtn.addEventListener('click', () => setReplyTarget(c));
+    foot.appendChild(meta);
+    foot.appendChild(repBtn);
+
+    box.appendChild(txt);
+    box.appendChild(foot);
+    return box;
+  }
+
+  function renderDetailModal(post) {
+    activeDetailPost = post;
+    const isHex = typeof post.theme === 'string' && /^#[0-9a-f]{6}$/i.test(post.theme);
+    if (el.detailCatBadge) {
+      el.detailCatBadge.className = `cat-badge cat-${post.category || 'secret'}`;
+      el.detailCatBadge.textContent = (CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) || post.category;
+    }
+    if (el.detailStoryCard) {
+      el.detailStoryCard.className = `detail-story-surface ${isHex ? 'theme-paper' : `theme-${post.theme || 'paper'}`}`;
+      el.detailStoryCard.style.borderLeft = isHex ? `3px solid ${post.theme}` : '';
+    }
+    if (el.detailTitle) { el.detailTitle.textContent = post.title || ''; el.detailTitle.classList.toggle('hidden', !post.title); }
+    if (el.detailBody) el.detailBody.textContent = post.body;
+    if (el.detailAuthor) el.detailAuthor.textContent = `— ${post.authorTag || 'নামহীন'}`;
+    if (el.detailTime) el.detailTime.textContent = formatRelativeTime(post.createdAt);
+    renderDetailReactions(post);
+    const cmts = Array.isArray(post.comments) ? post.comments : [];
+    if (el.detailCommentCount) el.detailCommentCount.textContent = String(cmts.length);
+    if (el.commentsList) {
+      el.commentsList.innerHTML = '';
+      if (!cmts.length) {
+        const empty = document.createElement('p');
+        empty.style.fontSize = '0.85rem'; empty.style.color = 'var(--muted)'; empty.textContent = t('noComments');
+        el.commentsList.appendChild(empty);
+      } else {
+        const topLevel = [];
+        const repliesByParent = new Map();
+        cmts.forEach((c) => {
+          if (c.parentId) {
+            if (!repliesByParent.has(c.parentId)) repliesByParent.set(c.parentId, []);
+            repliesByParent.get(c.parentId).push(c);
+          } else {
+            topLevel.push(c);
+          }
+        });
+        topLevel.forEach((c) => {
+          const thread = document.createElement('div');
+          thread.className = 'comment-thread';
+          thread.appendChild(buildCommentNode(c));
+          const reps = repliesByParent.get(c.id) || [];
+          if (reps.length) {
+            const repWrap = document.createElement('div');
+            repWrap.className = 'comment-replies';
+            reps.forEach((r) => repWrap.appendChild(buildCommentNode(r)));
+            thread.appendChild(repWrap);
+          }
+          el.commentsList.appendChild(thread);
+        });
+      }
+    }
+  }
+
+  async function openPostDetail(id) {
+    try {
+      clearReplyTarget();
+      const res = await fetch(`/api/posts/${encodeURIComponent(id)}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      renderDetailModal(data.post);
+      if (el.commentErrorMsg) el.commentErrorMsg.classList.add('hidden');
+      showModal(el.detailModal);
+      try { history.replaceState(null, '', `/post/${encodeURIComponent(id)}`); } catch {}
+    } catch {}
+  }
+  function closeDetailModal() {
+    clearReplyTarget();
+    hideModal(el.detailModal);
+    activeDetailPost = null;
+    try { if (location.pathname.startsWith('/post/')) history.replaceState(null, '', '/'); } catch {}
+  }
+
+  // ============================================================
+  // STORY CARD STUDIO — 3 STYLES (9:16, 1:1, 4:5 Poster) + 6 THEMES
+  // ============================================================
+  const STORY_PALETTES = {
+    paper: { bg1: '#f8f7f3', bg2: '#eae6dc', card: '#ffffff', ink: '#18181b', muted: '#64748b', accent: '#0f766e', pillBg: '#e6f4f1' },
+    warm:  { bg1: '#fdf4e3', bg2: '#f5dfc0', card: '#fffdf9', ink: '#2b2118', muted: '#7c5d43', accent: '#b45309', pillBg: '#fef3c7' },
+    mint:  { bg1: '#e6f6f1', bg2: '#c5e8de', card: '#ffffff', ink: '#132c27', muted: '#3b6e64', accent: '#0f766e', pillBg: '#d8f3ec' },
+    rose:  { bg1: '#fcebef', bg2: '#f6d2dc', card: '#ffffff', ink: '#361922', muted: '#8a4c60', accent: '#be185d', pillBg: '#fce7f3' },
+    sky:   { bg1: '#e8f1ff', bg2: '#c8ddfe', card: '#ffffff', ink: '#172554', muted: '#475f96', accent: '#1d4ed8', pillBg: '#dbeafe' },
+    night: { bg1: '#0f141e', bg2: '#1d2738', card: '#161e2c', ink: '#f8fafc', muted: '#94a3b8', accent: '#2dd4bf', pillBg: 'rgba(45,212,191,0.16)' }
+  };
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function wrapLines(ctx, text, maxWidth, maxLines) {
+    const paragraphs = String(text || '').split(/\n+/);
+    const lines = [];
+    let truncated = false;
+    for (let pi = 0; pi < paragraphs.length; pi++) {
+      const words = paragraphs[pi].split(/\s+/).filter(Boolean);
+      let cur = '';
+      for (let wi = 0; wi < words.length; wi++) {
+        const word = words[wi];
+        const test = cur ? `${cur} ${word}` : word;
+        if (ctx.measureText(test).width > maxWidth && cur) {
+          lines.push(cur);
+          cur = word;
+          if (lines.length >= maxLines) { truncated = true; break; }
+        } else {
+          cur = test;
+        }
+      }
+      if (truncated) break;
+      if (cur) {
+        if (lines.length < maxLines) lines.push(cur);
+        else { truncated = true; break; }
+      }
+    }
+    if (truncated && lines.length > 0) {
+      lines[lines.length - 1] = lines[lines.length - 1].replace(/\s+\S*$/, '') + '…';
+    }
+    return lines;
+  }
+
+  function getStoryPalette(themeKey) {
+    if (STORY_PALETTES[themeKey]) return STORY_PALETTES[themeKey];
+    if (typeof themeKey === 'string' && /^#[0-9a-f]{6}$/i.test(themeKey)) {
+      const r = parseInt(themeKey.slice(1, 3), 16);
+      const g = parseInt(themeKey.slice(3, 5), 16);
+      const b = parseInt(themeKey.slice(5, 7), 16);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      const shade = (f) => `rgb(${Math.max(0, Math.min(255, Math.round(r * f)))},${Math.max(0, Math.min(255, Math.round(g * f)))},${Math.max(0, Math.min(255, Math.round(b * f)))})`;
+      const isDark = lum < 0.55;
+      return {
+        bg1: themeKey,
+        bg2: isDark ? shade(0.72) : shade(0.9),
+        card: isDark ? '#141923' : '#ffffff',
+        ink: isDark ? '#f8fafc' : '#111827',
+        muted: isDark ? '#cbd5e1' : '#4b5563',
+        accent: isDark ? '#2dd4bf' : shade(0.45),
+        pillBg: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.08)',
+        footerInk: isDark ? '#ffffff' : '#111827',
+        footerMuted: isDark ? 'rgba(255,255,255,0.82)' : 'rgba(17,24,39,0.72)',
+        isDarkBg: isDark
+      };
+    }
+    return STORY_PALETTES.paper;
+  }
+
+  function drawBrandLogo(ctx, x, y, size) {
+    ctx.save();
+    const r = size * 0.24;
+    drawRoundedRect(ctx, x, y, size, size, r);
+    ctx.fillStyle = '#0f766e';
+    ctx.fill();
+    // White chat bubble inside
+    const bx = x + size * 0.2;
+    const by = y + size * 0.23;
+    const bw = size * 0.6;
+    const bh = size * 0.44;
+    drawRoundedRect(ctx, bx, by, bw, bh, size * 0.12);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + size * 0.34, by + bh - 1);
+    ctx.lineTo(x + size * 0.27, y + size * 0.79);
+    ctx.lineTo(x + size * 0.47, by + bh - 1);
+    ctx.closePath();
+    ctx.fill();
+    // Teal heart inside bubble
+    const cx = x + size * 0.5;
+    const cy = by + bh * 0.52;
+    const hs = size * 0.11;
+    ctx.fillStyle = '#0f766e';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + hs * 1.05);
+    ctx.bezierCurveTo(cx - hs * 1.6, cy + hs * 0.1, cx - hs * 1.4, cy - hs * 1.1, cx, cy - hs * 0.35);
+    ctx.bezierCurveTo(cx + hs * 1.4, cy - hs * 1.1, cx + hs * 1.6, cy + hs * 0.1, cx, cy + hs * 1.05);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function renderStoryCanvas(post) {
+    const canvas = el.storyCanvas;
+    if (!canvas || !post) return;
+    const dims = storyStyle === 'square11' ? { W: 1080, H: 1080 } : storyStyle === 'poster45' ? { W: 1080, H: 1350 } : { W: 1080, H: 1920 };
+    canvas.width = dims.W;
+    canvas.height = dims.H;
+    const ctx = canvas.getContext('2d');
+    const { W, H } = dims;
+    const pal = getStoryPalette(storyTheme);
+    const catText = (CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) || post.category;
+
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, pal.bg1);
+    grad.addColorStop(1, pal.bg2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    if (storyStyle === 'poster45') {
+      // Style 3: Bold Editorial Magazine Poster (1080x1350)
+      ctx.fillStyle = pal.accent;
+      ctx.fillRect(0, 0, W, 22);
+      ctx.fillRect(0, H - 144, W, 144);
+
+      // Top category tag
+      ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+      const pw = ctx.measureText(catText).width + 56;
+      drawRoundedRect(ctx, 84, 84, pw, 58, 29);
+      ctx.fillStyle = pal.pillBg; ctx.fill();
+      ctx.fillStyle = pal.accent; ctx.textBaseline = 'middle';
+      ctx.fillText(catText, 112, 114);
+
+      // Left vertical accent bar
+      ctx.fillStyle = pal.accent;
+      drawRoundedRect(ctx, 84, 194, 10, H - 414, 5); ctx.fill();
+
+      let cy = 228;
+      const maxW = W - 210;
+      if (post.title) {
+        ctx.fillStyle = pal.ink;
+        ctx.font = '700 52px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+        for (const l of wrapLines(ctx, post.title, maxW, 2)) { ctx.fillText(l, 126, cy); cy += 68; }
+        cy += 20;
+      }
+      ctx.fillStyle = pal.ink;
+      const fs = post.body.length > 320 ? 38 : 44;
+      const lh = Math.round(fs * 1.56);
+      ctx.font = `500 ${fs}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
+      const maxL = Math.max(4, Math.floor((H - 280 - cy) / lh));
+      for (const l of wrapLines(ctx, post.body, maxW, maxL)) { ctx.fillText(l, 126, cy); cy += lh; }
+
+      ctx.fillStyle = pal.muted;
+      ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(`— ${post.authorTag || 'নামহীন'}`, 126, H - 196);
+
+      // Brand logo + wordmark in footer bar
+      drawBrandLogo(ctx, 84, H - 104, 64);
+      ctx.fillStyle = storyTheme === 'night' || pal.isDarkBg ? '#0f141e' : '#ffffff';
+      ctx.font = '700 36px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('Two Strangers+', 164, H - 72);
+      ctx.textAlign = 'right';
+      ctx.font = '600 28px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('twostrangersplus.com', W - 84, H - 72);
+      ctx.textAlign = 'left';
+      return;
+    }
+
+    // Style 1 (Story 9:16) & Style 2 (Square 1:1)
+    const isSq = storyStyle === 'square11';
+    const cardX = isSq ? 64 : 84;
+    const cardY = isSq ? 64 : 260;
+    const cardW = W - cardX * 2;
+    const cardH = isSq ? H - 234 : 1260;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.14)';
+    ctx.shadowBlur = 40;
+    ctx.shadowOffsetY = 14;
+    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 38);
+    ctx.fillStyle = pal.card;
+    ctx.fill();
+    ctx.restore();
+
+    // Category pill + Two Strangers+ brand logo top-right of card
+    ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+    const pillW = ctx.measureText(catText).width + 58;
+    drawRoundedRect(ctx, cardX + 56, cardY + 52, pillW, 56, 28);
+    ctx.fillStyle = pal.pillBg; ctx.fill();
+    ctx.fillStyle = pal.accent; ctx.textBaseline = 'middle';
+    ctx.fillText(catText, cardX + 85, cardY + 80);
+
+    drawBrandLogo(ctx, cardX + cardW - 56 - 62, cardY + 48, 62);
+
+    let cursorY = cardY + (isSq ? 172 : 210);
+    const textMaxW = cardW - 112;
+    if (post.title) {
+      ctx.fillStyle = pal.ink;
+      ctx.font = `700 ${isSq ? 42 : 48}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
+      for (const line of wrapLines(ctx, post.title, textMaxW, 2)) {
+        ctx.fillText(line, cardX + 56, cursorY);
+        cursorY += isSq ? 56 : 66;
+      }
+      cursorY += 16;
+    }
+
+    ctx.fillStyle = pal.ink;
+    const bodyFs = isSq ? (post.body.length > 260 ? 32 : 36) : (post.body.length > 360 ? 38 : 44);
+    const lineH = Math.round(bodyFs * 1.56);
+    ctx.font = `500 ${bodyFs}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
+    const maxBodyLines = Math.max(4, Math.floor((cardY + cardH - 130 - cursorY) / lineH));
+    for (const line of wrapLines(ctx, post.body, textMaxW, maxBodyLines)) {
+      ctx.fillText(line, cardX + 56, cursorY);
+      cursorY += lineH;
+    }
+
+    ctx.fillStyle = pal.muted;
+    ctx.font = '600 30px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`— ${post.authorTag || 'নামহীন'}`, cardX + 56, cardY + cardH - 64);
+
+    // Brand footer with logo + text centered
+    const brandText = 'Two Strangers+';
+    ctx.font = `700 ${isSq ? 34 : 42}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
+    const logoSz = isSq ? 46 : 56;
+    const gap = 16;
+    const totalW = logoSz + gap + ctx.measureText(brandText).width;
+    const startX = (W - totalW) / 2;
+    const brandY = isSq ? H - 104 : H - 236;
+    drawBrandLogo(ctx, startX, brandY - logoSz / 2, logoSz);
+    ctx.fillStyle = pal.footerInk || pal.accent;
+    ctx.textAlign = 'left';
+    ctx.fillText(brandText, startX + logoSz + gap, brandY);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.footerMuted || pal.muted;
+    ctx.font = `500 ${isSq ? 24 : 30}px "Hind Siliguri", "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText('twostrangersplus.com — নাম গোপন রেখে মনের কথা ও র‍্যান্ডম চ্যাট', W / 2, isSq ? H - 48 : H - 166);
+    ctx.textAlign = 'left';
+  }
+
+  function syncStoryControls() {
+    if (el.storyStylePicker) {
+      el.storyStylePicker.querySelectorAll('.style-pill').forEach((b) => b.classList.toggle('active', b.getAttribute('data-style') === storyStyle));
+    }
+    if (el.storyThemePicker) {
+      const isHex = typeof storyTheme === 'string' && storyTheme.startsWith('#');
+      el.storyThemePicker.querySelectorAll('.swatch[data-theme-val]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-theme-val') === storyTheme));
+      if (el.storyCustomSwatch) el.storyCustomSwatch.classList.toggle('active', isHex);
+    }
+  }
+
+  function openStoryCardModal(post) {
+    activeStoryPost = post;
+    storyTheme = post.theme || 'paper';
+    syncStoryControls();
+    renderStoryCanvas(post);
+    if (el.nativeShareStoryBtn) el.nativeShareStoryBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
+    showModal(el.storyModal);
+  }
+
+  if (el.storyStylePicker) {
+    el.storyStylePicker.querySelectorAll('.style-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        storyStyle = btn.getAttribute('data-style') || 'story916';
+        syncStoryControls();
+        renderStoryCanvas(activeStoryPost);
+      });
+    });
+  }
+  if (el.storyThemePicker) {
+    el.storyThemePicker.querySelectorAll('.swatch[data-theme-val]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        storyTheme = btn.getAttribute('data-theme-val') || 'paper';
+        syncStoryControls();
+        renderStoryCanvas(activeStoryPost);
+      });
+    });
+  }
+  if (el.storyCustomColor) {
+    el.storyCustomColor.addEventListener('input', () => {
+      storyTheme = el.storyCustomColor.value;
+      syncStoryControls();
+      renderStoryCanvas(activeStoryPost);
+    });
+  }
+
+  // ============================================================
+  // AUTHENTICATION + LOGGED-IN-ONLY 1-ON-1 CHAT & FRIENDS
+  // ============================================================
+  const socket = io({
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 800,
+    reconnectionDelayMax: 4000,
+    timeout: 15000
+  });
+
+  // Restore last online count immediately so page reload never flashes 0 or 1
+  const cachedOnline = Number(sessionStorage.getItem('mk_online') || 0);
+  if (cachedOnline >= 3000) {
+    const fmt = cachedOnline.toLocaleString();
+    if (el.chatLobbyOnline) el.chatLobbyOnline.textContent = fmt;
+    if (el.chatOnlineMembers) el.chatOnlineMembers.textContent = fmt;
+  }
+
+  // Wake socket immediately when returning from phone background or regaining internet
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !socket.connected) socket.connect();
+  });
+  window.addEventListener('online', () => {
+    if (!socket.connected) socket.connect();
+  });
+
+  function switchProfileTab(tabName) {
+    activeProfileTab = tabName || 'friends';
+    document.querySelectorAll('.ptab-btn').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-ptab') === activeProfileTab);
+    });
+    if (el.ptabFriendsPane) el.ptabFriendsPane.classList.toggle('hidden', activeProfileTab !== 'friends');
+    if (el.ptabPostsPane) el.ptabPostsPane.classList.toggle('hidden', activeProfileTab !== 'posts');
+    if (el.ptabSettingsPane) el.ptabSettingsPane.classList.toggle('hidden', activeProfileTab !== 'settings');
+    if (activeProfileTab === 'posts' && currentUser) loadMyPosts();
+  }
+
+  document.querySelectorAll('.ptab-btn').forEach((b) => {
+    b.addEventListener('click', () => switchProfileTab(b.getAttribute('data-ptab')));
+  });
+  if (el.quickEditProfileBtn) {
+    el.quickEditProfileBtn.addEventListener('click', () => switchProfileTab('settings'));
+  }
+
+  async function loadMyPosts() {
+    if (!authToken || !currentUser) return;
+    try {
+      const res = await fetch('/api/auth/my-posts', { headers: { Authorization: `Bearer ${authToken}` }, cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      myPostsCache = Array.isArray(data.posts) ? data.posts : [];
+      myPostsTotalSupport = Number(data.totalSupport) || 0;
+      if (el.profileStatPosts) el.profileStatPosts.textContent = String(myPostsCache.length);
+      if (el.profileStatSupport) el.profileStatSupport.textContent = String(myPostsTotalSupport);
+      renderMyPosts();
+    } catch {}
+  }
+
+  function renderMyPosts() {
+    if (!el.myPostsList) return;
+    el.myPostsList.innerHTML = '';
+    if (el.myPostsEmpty) el.myPostsEmpty.classList.toggle('hidden', myPostsCache.length > 0);
+    myPostsCache.forEach((p) => {
+      const isPending = p.status === 'pending';
+      const item = document.createElement('div');
+      item.className = 'mypost-item';
+      const statusLabel = isPending ? (lang === 'bn' ? 'অ্যাপ্রুভাল পেন্ডিং' : 'Pending Approval') : (lang === 'bn' ? 'প্রকাশিত' : 'Live');
+      item.innerHTML = `
+        <div class="mypost-top">
+          <span><span class="status-pill ${isPending ? 'pending' : 'approved'}">${statusLabel}</span> · ${escHtml(p.authorTag || 'নামহীন')}</span>
+          <span>${formatRelativeTime(p.createdAt)}</span>
+        </div>
+        ${p.title ? `<div class="mypost-title">${escHtml(p.title)}</div>` : ''}
+        <div class="mypost-body">${escHtml(p.body.length > 180 ? p.body.slice(0, 180) + '…' : p.body)}</div>
+        <div class="mypost-actions">
+          ${!isPending ? `<button type="button" class="btn-outline sm" data-act="open">${lang === 'bn' ? 'দেখুন' : 'View'}</button>` : ''}
+          <button type="button" class="btn-outline sm" data-act="story">${t('shareStory')}</button>
+          <button type="button" class="btn-ghost" data-act="del" style="color:var(--danger);margin-left:auto;">${lang === 'bn' ? 'ডিলিট' : 'Delete'}</button>
+        </div>`;
+      const openBtn = item.querySelector('[data-act="open"]');
+      if (openBtn) openBtn.onclick = () => openPostDetail(p.id);
+      item.querySelector('[data-act="story"]').onclick = () => openStoryCardModal(p);
+      item.querySelector('[data-act="del"]').onclick = async () => {
+        try {
+          const r = await fetch(`/api/posts/${encodeURIComponent(p.id)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${authToken}` }
+          });
+          if (r.ok) {
+            myPostsCache = myPostsCache.filter((x) => x.id !== p.id);
+            loadedPosts = loadedPosts.filter((x) => x.id !== p.id);
+            renderMyPosts();
+            renderFeed();
+            if (el.profileStatPosts) el.profileStatPosts.textContent = String(myPostsCache.length);
+            showToast(lang === 'bn' ? 'পোস্ট ডিলিট করা হয়েছে।' : 'Post deleted.');
+          }
+        } catch {}
+      };
+      el.myPostsList.appendChild(item);
+    });
+  }
+
+  function renderAuthState() {
+    const loggedIn = Boolean(currentUser && authToken);
+    if (el.openAuthBtn) el.openAuthBtn.classList.toggle('hidden', loggedIn);
+    if (el.userChipBtn) el.userChipBtn.classList.toggle('hidden', !loggedIn);
+    if (el.chatAuthGate) el.chatAuthGate.classList.add('hidden');
+    if (el.chatMemberBox) el.chatMemberBox.classList.remove('hidden');
+    if (el.friendsAuthGate) el.friendsAuthGate.classList.toggle('hidden', loggedIn);
+    if (el.friendsMemberBox) el.friendsMemberBox.classList.toggle('hidden', !loggedIn);
+
+    if (loggedIn) {
+      if (el.userChipAvatar) el.userChipAvatar.innerHTML = avatarSvg(currentUser.avatar);
+      if (el.userChipName) el.userChipName.textContent = currentUser.displayName || currentUser.username;
+      if (el.profileAvatar) el.profileAvatar.innerHTML = avatarSvg(currentUser.avatar);
+      if (el.profileDisplayName) el.profileDisplayName.textContent = currentUser.displayName || currentUser.username;
+      if (el.friendsProfileSub) {
+        el.friendsProfileSub.textContent = currentUser.email
+          ? `@${currentUser.username} · ${currentUser.email}`
+          : `@${currentUser.username}`;
+      }
+      if (el.profileMeta) {
+        const joined = currentUser.createdAt ? new Date(currentUser.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
+        const parts = [];
+        if (currentUser.city) parts.push(currentUser.city);
+        if (currentUser.birthYear) {
+          const age = Math.max(18, new Date().getFullYear() - Number(currentUser.birthYear));
+          parts.push(lang === 'bn' ? `বয়স ${age} (${currentUser.birthYear})` : `Age ${age} (${currentUser.birthYear})`);
+        }
+        if (joined) parts.push(`Joined ${joined}`);
+        el.profileMeta.textContent = parts.join(' · ');
+      }
+      if (el.profileBioText) {
+        el.profileBioText.textContent = currentUser.bio || '';
+        el.profileBioText.classList.toggle('hidden', !currentUser.bio);
+      }
+      const fCount = (currentUser.friends || []).length;
+      if (el.profileStatFriends) el.profileStatFriends.textContent = String(fCount);
+      if (el.profileStatPosts) el.profileStatPosts.textContent = String(myPostsCache.length);
+      if (el.profileStatSupport) el.profileStatSupport.textContent = String(myPostsTotalSupport);
+      if (el.navFriendsCount) {
+        el.navFriendsCount.textContent = String(fCount);
+        el.navFriendsCount.classList.toggle('hidden', fCount === 0);
+      }
+      // Sync edit profile form inputs
+      editProfileAvatar = currentUser.avatar || 'boy';
+      if (el.editDisplayName) el.editDisplayName.value = currentUser.displayName || currentUser.username;
+      if (el.editCity) el.editCity.value = currentUser.city || '';
+      if (el.editBirthYear) el.editBirthYear.value = currentUser.birthYear ? String(currentUser.birthYear) : '';
+      if (el.editEmail) el.editEmail.value = currentUser.email || '';
+      if (el.editBio) el.editBio.value = currentUser.bio || '';
+      if (el.profileAvatarPicker) {
+        el.profileAvatarPicker.querySelectorAll('.av-pick').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-av') === editProfileAvatar);
+        });
+      }
+      renderFriendsList();
+    } else if (el.navFriendsCount) {
+      el.navFriendsCount.classList.add('hidden');
+    }
+  }
+
+  function openUnfriendConfirm(friend) {
+    pendingUnfriendUser = friend;
+    if (el.unfriendConfirmText) {
+      el.unfriendConfirmText.textContent = lang === 'bn'
+        ? `আপনি কি নিশ্চিত ${friend.displayName || friend.username} (@${friend.username})-কে বন্ধু লিস্ট থেকে বাদ দিতে চান?`
+        : `Remove ${friend.displayName || friend.username} (@${friend.username}) from your friends list?`;
+    }
+    showModal(el.unfriendModal);
+  }
+  function closeUnfriendModal() { pendingUnfriendUser = null; hideModal(el.unfriendModal); }
+  if (el.closeUnfriendModalBtn) el.closeUnfriendModalBtn.addEventListener('click', closeUnfriendModal);
+  if (el.cancelUnfriendBtn) el.cancelUnfriendBtn.addEventListener('click', closeUnfriendModal);
+  if (el.unfriendModal) el.unfriendModal.addEventListener('click', (e) => { if (e.target === el.unfriendModal) closeUnfriendModal(); });
+  if (el.confirmUnfriendBtn) {
+    el.confirmUnfriendBtn.addEventListener('click', async () => {
+      if (!pendingUnfriendUser || !authToken) return;
+      const uname = pendingUnfriendUser.username;
+      try {
+        const res = await fetch('/api/auth/unfriend', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({ username: uname })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok && currentUser) {
+          currentUser.friends = data.friends || [];
+          renderAuthState();
+          showToast(lang === 'bn' ? 'বন্ধু লিস্ট থেকে বাদ দেওয়া হয়েছে।' : 'Removed from friends.');
+        }
+      } catch {}
+      closeUnfriendModal();
+    });
+  }
+
+  function renderFriendsList() {
+    if (!el.friendsListBox || !currentUser) return;
+    const list = Array.isArray(currentUser.friends) ? currentUser.friends : [];
+    el.friendsListBox.innerHTML = '';
+    if (el.friendsEmptyBox) el.friendsEmptyBox.classList.toggle('hidden', list.length > 0);
+    list.forEach((f) => {
+      const isOn = onlineFriends.has(f.username.toLowerCase());
+      const row = document.createElement('div');
+      row.className = 'friend-row';
+      row.innerHTML = `
+        <div class="friend-left">
+          <div class="friend-av">${avatarSvg(f.avatar)}</div>
+          <div>
+            <div class="friend-name">${escHtml(f.displayName || f.username)}</div>
+            <div class="friend-status"><span class="${isOn ? 'dot-on' : 'dot-off'}"></span>@${escHtml(f.username)} · ${isOn ? 'অনলাইন' : 'অফলাইন'}</div>
+          </div>
+        </div>
+        <div class="friend-btns">
+          <button type="button" class="btn-primary sm" data-act="chat">চ্যাট</button>
+          <button type="button" class="btn-ghost" data-act="unfriend" title="Unfriend">&times;</button>
+        </div>`;
+      row.querySelector('[data-act="chat"]').addEventListener('click', () => {
+        openFriendDm(f);
+      });
+      row.querySelector('[data-act="unfriend"]').addEventListener('click', () => openUnfriendConfirm(f));
+      el.friendsListBox.appendChild(row);
+    });
+  }
+
+  if (el.profileAvatarPicker) {
+    el.profileAvatarPicker.querySelectorAll('.av-pick').forEach((b) => {
+      b.addEventListener('click', () => {
+        editProfileAvatar = b.getAttribute('data-av') || 'boy';
+        el.profileAvatarPicker.querySelectorAll('.av-pick').forEach((x) => x.classList.toggle('active', x === b));
+      });
+    });
+  }
+  // Populate Birth Year selector (18+ years)
+  if (el.editBirthYear) {
+    const maxY = new Date().getFullYear() - 18;
+    for (let y = maxY; y >= 1945; y--) {
+      const opt = document.createElement('option');
+      opt.value = String(y);
+      opt.textContent = String(y);
+      el.editBirthYear.appendChild(opt);
+    }
+  }
+  function updateSoundBtn() {
+    if (el.soundToggleBtn) {
+      el.soundToggleBtn.textContent = soundEnabled
+        ? (lang === 'bn' ? 'সাউন্ড: চালু' : 'Sound: ON')
+        : (lang === 'bn' ? 'সাউন্ড: বন্ধ' : 'Sound: OFF');
+    }
+  }
+  updateSoundBtn();
+  if (el.soundToggleBtn) {
+    el.soundToggleBtn.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      localStorage.setItem('mk_sound', soundEnabled ? '1' : '0');
+      updateSoundBtn();
+      if (soundEnabled) playUiSound('react');
+    });
+  }
+
+  if (el.editProfileForm) {
+    el.editProfileForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!authToken) return;
+      if (el.editProfileErr) el.editProfileErr.classList.add('hidden');
+      try {
+        const res = await fetch('/api/auth/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({
+            displayName: el.editDisplayName.value.trim(),
+            city: el.editCity.value.trim(),
+            birthYear: el.editBirthYear ? el.editBirthYear.value : '',
+            email: el.editEmail ? el.editEmail.value.trim() : '',
+            bio: el.editBio.value.trim(),
+            avatar: editProfileAvatar
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (el.editProfileErr) { el.editProfileErr.textContent = (data && data.error) || 'Failed'; el.editProfileErr.classList.remove('hidden'); }
+          return;
+        }
+        currentUser = data.user;
+        renderAuthState();
+        showToast(lang === 'bn' ? 'প্রোফাইল আপডেট হয়েছে!' : 'Profile updated!');
+      } catch {
+        if (el.editProfileErr) { el.editProfileErr.textContent = 'Network error'; el.editProfileErr.classList.remove('hidden'); }
+      }
+    });
+  }
+  if (el.changePassForm) {
+    el.changePassForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!authToken) return;
+      if (el.changePassErr) el.changePassErr.classList.add('hidden');
+      try {
+        const res = await fetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({
+            currentPassword: el.curPassInput.value,
+            newPassword: el.newPassInput.value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (el.changePassErr) { el.changePassErr.textContent = (data && data.error) || 'Failed'; el.changePassErr.classList.remove('hidden'); }
+          return;
+        }
+        el.changePassForm.reset();
+        showToast(lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন হয়েছে!' : 'Password updated!');
+      } catch {
+        if (el.changePassErr) { el.changePassErr.textContent = 'Network error'; el.changePassErr.classList.remove('hidden'); }
+      }
+    });
+  }
+
+  function appendChatSys(text) {
+    if (!el.chatMessages) return;
+    const d = document.createElement('div');
+    d.className = 'chat-sys';
+    d.textContent = text;
+    el.chatMessages.appendChild(d);
+    el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+  }
+
+  const ICEBREAKERS = [
+    'আজকের দিনটা কেমন কাটলো?',
+    'রাত জাগার প্রিয় কাজ কী তোমার?',
+    'কোন গানটা এখন সবচেয়ে বেশি শোনো?',
+    'চায়ের টং নাকি কফি শপ—কোনটা বেশি পছন্দ?',
+    'এমন একটা মুভির নাম বলো যেটা সবার দেখা উচিত!',
+    'What made you smile today?',
+    'Coffee or late-night tea?'
+  ];
+
+  function renderInterestChips() {
+    if (el.chatSelectedInterests) {
+      el.chatSelectedInterests.innerHTML = '';
+      chatInterests.forEach((tag) => {
+        const sp = document.createElement('span');
+        sp.className = 'interest-tag';
+        sp.innerHTML = `#${escHtml(tag)}<button type="button" aria-label="Remove">&times;</button>`;
+        sp.querySelector('button').onclick = () => {
+          chatInterests = chatInterests.filter((t) => t !== tag);
+          renderInterestChips();
+        };
+        el.chatSelectedInterests.appendChild(sp);
+      });
+    }
+    if (el.chatInterestPresets) {
+      el.chatInterestPresets.querySelectorAll('.int-chip').forEach((b) => {
+        b.classList.toggle('active', chatInterests.includes(b.getAttribute('data-tag')));
+      });
+    }
+  }
+  function toggleInterestTag(raw) {
+    const clean = String(raw || '').trim().toLowerCase().replace(/^#/, '').slice(0, 20);
+    if (!clean) return;
+    if (chatInterests.includes(clean)) chatInterests = chatInterests.filter((x) => x !== clean);
+    else if (chatInterests.length < 5) chatInterests.push(clean);
+    renderInterestChips();
+  }
+  if (el.chatRegionPicker) {
+    el.chatRegionPicker.querySelectorAll('.pick-chip').forEach((b) => {
+      b.addEventListener('click', () => {
+        chatRegion = b.getAttribute('data-region') || 'all';
+        el.chatRegionPicker.querySelectorAll('.pick-chip').forEach((x) => x.classList.toggle('active', x === b));
+      });
+    });
+  }
+  if (el.chatInterestPresets) {
+    el.chatInterestPresets.querySelectorAll('.int-chip').forEach((b) => {
+      b.addEventListener('click', () => toggleInterestTag(b.getAttribute('data-tag')));
+    });
+  }
+  if (el.chatInterestInput) {
+    el.chatInterestInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        toggleInterestTag(el.chatInterestInput.value);
+        el.chatInterestInput.value = '';
+      }
+    });
+  }
+
+  function startRandomSearch() {
+    activeDmFriend = null;
+    nextConfirmArmed = false;
+    clearTimeout(nextConfirmTimer);
+    if (el.chatNextBtn) { el.chatNextBtn.classList.remove('confirm'); el.chatNextBtn.textContent = 'Next'; }
+    socket.emit('find_stranger', { interests: chatInterests, region: chatRegion });
+  }
+
+  function formatMsgTime(ts) {
+    try {
+      return new Date(ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch { return ''; }
+  }
+
+  function appendChatMsg(who, text, ts) {
+    if (!el.chatMessages) return;
+    const isMe = who === 'me';
+    if (isMe) {
+      el.chatMessages.querySelectorAll('.chat-seen-tag').forEach((n) => n.remove());
+    }
+    const wrap = document.createElement('div');
+    wrap.className = `chat-msg-wrap ${isMe ? 'me' : 'them'}`;
+    const bubble = document.createElement('div');
+    bubble.className = `chat-msg ${isMe ? 'me' : 'them'}`;
+    bubble.textContent = text;
+    const meta = document.createElement('div');
+    meta.className = 'chat-msg-meta';
+    meta.textContent = formatMsgTime(ts);
+    wrap.appendChild(bubble);
+    wrap.appendChild(meta);
+    el.chatMessages.appendChild(wrap);
+    el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+  }
+
+  function markLastSentSeen() {
+    if (!el.chatMessages) return;
+    const myWraps = el.chatMessages.querySelectorAll('.chat-msg-wrap.me');
+    if (!myWraps.length) return;
+    el.chatMessages.querySelectorAll('.chat-seen-tag').forEach((n) => n.remove());
+    const lastMeta = myWraps[myWraps.length - 1].querySelector('.chat-msg-meta');
+    if (lastMeta) {
+      const s = document.createElement('span');
+      s.className = 'chat-seen-tag';
+      s.textContent = 'Seen';
+      lastMeta.appendChild(s);
+    }
+  }
+
+  async function openFriendDm(friend) {
+    if (!authToken || !currentUser || !friend) return;
+    if (chatState === 'connected' || chatState === 'searching') {
+      socket.emit('leave_chat');
+    }
+    activeDmFriend = friend;
+    currentPartner = null;
+    chatState = 'dm';
+    switchView('chat');
+    if (el.chatPeerAvatar) el.chatPeerAvatar.innerHTML = avatarSvg(friend.avatar);
+    if (el.chatPeerName) el.chatPeerName.textContent = `${friend.displayName || friend.username} (@${friend.username})`;
+    if (el.chatMessages) el.chatMessages.innerHTML = '';
+    if (el.chatTypingBar) el.chatTypingBar.classList.add('hidden');
+    setChatControls();
+    try {
+      const res = await fetch(`/api/dm/${encodeURIComponent(friend.username)}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+        cache: 'no-store'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        appendChatSys((data && data.error) || 'চ্যাট লোড করা যায়নি।');
+        return;
+      }
+      if (el.chatPeerSub && data.friend) {
+        el.chatPeerSub.textContent = data.friend.online
+          ? (lang === 'bn' ? 'বন্ধু · এখন অনলাইনে আছে' : 'Friend · Online now')
+          : (lang === 'bn' ? 'বন্ধু · অফলাইন (মেসেজ সেভ থাকবে)' : 'Friend · Offline (messages saved)');
+      }
+      const msgs = Array.isArray(data.messages) ? data.messages : [];
+      if (!msgs.length) {
+        appendChatSys(lang === 'bn' ? 'আপনার বন্ধুকে প্রথম মেসেজ পাঠান!' : 'Send your first message to your friend!');
+      } else {
+        const myLower = currentUser.username.toLowerCase();
+        msgs.forEach((m) => appendChatMsg(m.from.toLowerCase() === myLower ? 'me' : 'other', m.text));
+      }
+      if (el.chatMsgInput) el.chatMsgInput.focus();
+    } catch {
+      appendChatSys('নেটওয়ার্ক সমস্যা—আবার চেষ্টা করুন।');
+    }
+  }
+
+  function resetChatHeader() {
+    if (el.chatPeerAvatar) el.chatPeerAvatar.innerHTML = '';
+    if (el.chatPeerName) el.chatPeerName.textContent = lang === 'bn' ? '১-অন-১ মেম্বার চ্যাট' : '1-on-1 Member Chat';
+    const curCount = el.chatOnlineMembers ? el.chatOnlineMembers.textContent : '0';
+    if (el.chatPeerSub) {
+      el.chatPeerSub.innerHTML = `অনলাইন মেম্বার: <strong id="chatOnlineMembers">${escHtml(curCount)}</strong>`;
+      el.chatOnlineMembers = $('chatOnlineMembers');
+    }
+  }
+
+  function setChatControls() {
+    const inLobby = chatState === 'idle';
+    const conn = chatState === 'connected' || chatState === 'dm';
+    const searching = chatState === 'searching';
+    if (el.chatLobbyPane) el.chatLobbyPane.classList.toggle('hidden', !inLobby);
+    if (el.chatRoomPane) el.chatRoomPane.classList.toggle('hidden', inLobby);
+    if (el.chatMsgInput) el.chatMsgInput.disabled = !conn;
+    if (el.chatSendBtn) el.chatSendBtn.disabled = !conn;
+    if (el.chatDiceBtn) el.chatDiceBtn.disabled = !conn;
+    if (el.chatNextBtn) el.chatNextBtn.classList.toggle('hidden', chatState !== 'connected');
+    if (el.chatEndedBar) el.chatEndedBar.classList.toggle('hidden', chatState !== 'ended');
+    if (el.chatAddFriendBtn) el.chatAddFriendBtn.classList.toggle('hidden', chatState !== 'connected' || !currentPartner);
+    if (el.chatLeaveBtn) {
+      el.chatLeaveBtn.textContent = chatState === 'dm'
+        ? (lang === 'bn' ? '← লবি' : '← Lobby')
+        : (searching ? (lang === 'bn' ? 'বাতিল' : 'Cancel') : t('endChat'));
+    }
+  }
+
+  socket.on('connect', () => {
+    if (authToken) socket.emit('auth_socket', { token: authToken });
+    if (chatState === 'connected' && activeRoomId) {
+      socket.emit('resume_room', { roomId: activeRoomId });
+    } else if (chatState === 'searching') {
+      socket.emit('find_stranger', { interests: chatInterests, region: chatRegion });
+    }
+  });
+  socket.on('disconnect', () => {
+    if (chatState === 'connected' && el.chatPeerSub) {
+      el.chatPeerSub.textContent = lang === 'bn' ? 'সংযোগ বিচ্ছিন্ন—রিকানেক্ট হচ্ছে...' : 'Connection lost — reconnecting...';
+    }
+  });
+  socket.on('chat_stats', (d = {}) => {
+    if (typeof d.onlineMembers === 'number' && d.onlineMembers > 0) {
+      sessionStorage.setItem('mk_online', String(d.onlineMembers));
+      const fmt = d.onlineMembers.toLocaleString();
+      if (el.chatOnlineMembers) el.chatOnlineMembers.textContent = fmt;
+      if (el.chatLobbyOnline) el.chatLobbyOnline.textContent = fmt;
+    }
+  });
+  socket.on('auth_required', () => {
+    showToast('চ্যাট ও বন্ধু বানাতে লগইন প্রয়োজন।');
+    openAuthModal('login');
+  });
+  socket.on('searching', () => {
+    chatState = 'searching';
+    activeRoomId = null;
+    currentPartner = null;
+    if (el.chatPeerAvatar) el.chatPeerAvatar.innerHTML = '<div class="peer-spinner"></div>';
+    if (el.chatPeerName) el.chatPeerName.textContent = lang === 'bn' ? 'পার্টনার খোঁজা হচ্ছে...' : 'Finding a stranger...';
+    if (el.chatPeerSub) el.chatPeerSub.textContent = chatInterests.length ? `#${chatInterests.join(' #')}` : (lang === 'bn' ? 'অনলাইন মেম্বারদের সাথে ম্যাচ করা হচ্ছে' : 'Matching with someone online');
+    if (el.chatMessages) {
+      const onlineTxt = el.chatLobbyOnline ? el.chatLobbyOnline.textContent : '4,180';
+      const titleTxt = lang === 'bn' ? 'নতুন পার্টনার খোঁজা হচ্ছে...' : 'Finding someone to chat with...';
+      const subTxt = chatInterests.length
+        ? (lang === 'bn' ? `পছন্দের টপিক: #${chatInterests.join(', #')}` : `Matching interests: #${chatInterests.join(', #')}`)
+        : (lang === 'bn' ? `এখন ${onlineTxt} জন অনলাইনে আছেন` : `${onlineTxt} people online right now`);
+      el.chatMessages.innerHTML = `
+        <div class="finding-stage">
+          <div class="finding-radar">
+            <span class="finding-ring"></span>
+            <span class="finding-ring r2"></span>
+            <div class="finding-core"><svg aria-hidden="true"><use href="#ico-comment"></use></svg></div>
+          </div>
+          <div class="finding-title">${escHtml(titleTxt)}</div>
+          <div class="finding-sub">${escHtml(subTxt)}</div>
+          <div class="finding-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        </div>`;
+    }
+    setChatControls();
+  });
+  socket.on('matched', (d = {}) => {
+    chatState = 'connected';
+    activeRoomId = d.roomId || null;
+    currentPartner = d.partner || null;
+    if (el.chatMessages) el.chatMessages.innerHTML = '';
+    if (el.chatTypingBar) el.chatTypingBar.classList.add('hidden');
+    if (el.chatPeerAvatar && currentPartner) el.chatPeerAvatar.innerHTML = avatarSvg(currentPartner.avatar);
+    if (el.chatPeerName && currentPartner) {
+      el.chatPeerName.textContent = currentPartner.isGuest || !currentPartner.username
+        ? (lang === 'bn' ? 'অচেনা একজন' : 'Stranger')
+        : `${currentPartner.displayName} (@${currentPartner.username})`;
+    }
+    if (el.chatPeerSub && currentPartner) {
+      const subParts = [lang === 'bn' ? 'অনলাইন' : 'Online'];
+      if (currentPartner.city) subParts.push(currentPartner.city);
+      el.chatPeerSub.innerHTML = `<span class="dot-on" style="margin-right:5px;"></span>${escHtml(subParts.join(' · '))}`;
+    }
+    const common = Array.isArray(d.commonInterests) ? d.commonInterests : [];
+    if (common.length) {
+      appendChatSys(lang === 'bn' ? `আপনাদের দুজনেরই পছন্দ: #${common.join(', #')}` : `You both like #${common.join(', #')}`);
+    } else {
+      appendChatSys(d.isFriendChat ? 'বন্ধুর সাথে কানেক্ট হয়েছে!' : (lang === 'bn' ? 'একজন মেম্বারের সাথে কানেক্ট হয়েছে—হ্যালো বলুন!' : 'Connected to a stranger — say hi!'));
+    }
+    playUiSound('msg');
+    setChatControls();
+    switchView('chat');
+    if (el.chatMsgInput) el.chatMsgInput.focus();
+  });
+  socket.on('partner_reconnecting', () => {
+    if (el.chatPeerSub) {
+      el.chatPeerSub.textContent = lang === 'bn' ? 'পার্টনার রিকানেক্ট হচ্ছে...' : 'Stranger is reconnecting...';
+    }
+    appendChatSys(lang === 'bn' ? 'পার্টনারের নেটওয়ার্ক ড্রপ করেছে—রিকানেক্টের জন্য অপেক্ষা করা হচ্ছে...' : 'Stranger connection hiccup — waiting to reconnect...');
+  });
+  socket.on('room_resumed', () => {
+    chatState = 'connected';
+    if (el.chatPeerSub && currentPartner) {
+      const subParts = [lang === 'bn' ? 'অনলাইন' : 'Online'];
+      if (currentPartner.city) subParts.push(currentPartner.city);
+      el.chatPeerSub.innerHTML = `<span class="dot-on" style="margin-right:5px;"></span>${escHtml(subParts.join(' · '))}`;
+    }
+    appendChatSys(lang === 'bn' ? 'আবার কানেক্ট হয়েছে!' : 'Reconnected!');
+    setChatControls();
+  });
+  socket.on('receive_message', (d = {}) => {
+    if (el.chatTypingBar) el.chatTypingBar.classList.add('hidden');
+    if (d.text) {
+      appendChatMsg('other', d.text, d.timestamp);
+      playUiSound('msg');
+      socket.emit('mark_seen');
+    }
+  });
+  socket.on('messages_seen', () => markLastSentSeen());
+  socket.on('dm_receive', (d = {}) => {
+    if (!d || !d.message || !d.from) return;
+    playUiSound('msg');
+    if (chatState === 'dm' && activeDmFriend && activeDmFriend.username.toLowerCase() === String(d.from).toLowerCase()) {
+      appendChatMsg('other', d.message.text, d.message.ts);
+      return;
+    }
+    pendingDmOpenUser = { username: d.from, displayName: d.fromDisplayName || d.from, avatar: d.fromAvatar || 'boy' };
+    pendingInviteFrom = null;
+    if (el.friendInviteText) el.friendInviteText.textContent = `${d.fromDisplayName || d.from}: ${String(d.message.text).slice(0, 42)}`;
+    if (el.friendInviteBar) el.friendInviteBar.classList.remove('hidden');
+  });
+  socket.on('partner_typing', (on) => {
+    if (el.chatTypingBar) el.chatTypingBar.classList.toggle('hidden', !on);
+  });
+  socket.on('partner_disconnected', () => {
+    chatState = 'ended';
+    activeRoomId = null;
+    currentPartner = null;
+    if (el.chatTypingBar) el.chatTypingBar.classList.add('hidden');
+    if (el.chatPeerSub) el.chatPeerSub.textContent = lang === 'bn' ? 'ডিসকানেক্টেড' : 'Disconnected';
+    appendChatSys(lang === 'bn' ? 'পার্টনার চ্যাট ছেড়ে চলে গেছে।' : 'Stranger has disconnected.');
+    setChatControls();
+  });
+  socket.on('chat_notice', (d = {}) => { if (d.text) appendChatSys(d.text); });
+  socket.on('friend_request_sent', () => appendChatSys('ফ্রেন্ড রিকোয়েস্ট পাঠানো হয়েছে!'));
+  socket.on('friend_request_received', (d = {}) => {
+    if (!el.chatMessages) return;
+    const box = document.createElement('div');
+    box.className = 'friend-req-box';
+    box.innerHTML = `<span><strong>${escHtml(d.displayName || d.username)}</strong> আপনাকে বন্ধু করতে চায়!</span><div style="display:flex;gap:8px;"><button type="button" class="btn-ghost">না</button><button type="button" class="btn-primary sm">অ্যাকসেপ্ট</button></div>`;
+    const btns = box.querySelectorAll('button');
+    btns[0].onclick = () => { socket.emit('friend_request_decline'); box.remove(); };
+    btns[1].onclick = () => { socket.emit('friend_request_accept'); box.remove(); };
+    el.chatMessages.appendChild(box);
+    el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+  });
+  socket.on('friend_declined', () => appendChatSys('ফ্রেন্ড রিকোয়েস্ট গ্রহণ করা হয়নি।'));
+  socket.on('search_cancelled', () => {
+    chatState = 'idle';
+    resetChatHeader();
+    setChatControls();
+  });
+  socket.on('friend_accepted', (d = {}) => {
+    if (currentUser && Array.isArray(d.friends)) {
+      currentUser.friends = d.friends;
+      renderAuthState();
+    }
+    appendChatSys('বন্ধু লিস্টে সেভ হয়েছে!');
+  });
+  socket.on('friends_online_status', (d = {}) => {
+    onlineFriends = new Set((d.online || []).map((x) => String(x).toLowerCase()));
+    renderFriendsList();
+  });
+  socket.on('friend_invite_offline', () => showToast('এই বন্ধু এখন অফলাইনে আছে।'));
+  socket.on('friend_direct_invite_received', (d = {}) => {
+    pendingInviteFrom = d.username;
+    if (el.friendInviteText) el.friendInviteText.textContent = `${d.displayName || d.username} চ্যাট করতে চায়!`;
+    if (el.friendInviteBar) el.friendInviteBar.classList.remove('hidden');
+  });
+
+  if (el.acceptInviteBtn) {
+    el.acceptInviteBtn.addEventListener('click', () => {
+      if (pendingDmOpenUser) {
+        const target = pendingDmOpenUser;
+        pendingDmOpenUser = null;
+        if (el.friendInviteBar) el.friendInviteBar.classList.add('hidden');
+        openFriendDm(target);
+        return;
+      }
+      if (pendingInviteFrom) socket.emit('friend_direct_accept', { username: pendingInviteFrom });
+      pendingInviteFrom = null;
+      if (el.friendInviteBar) el.friendInviteBar.classList.add('hidden');
+    });
+  }
+  if (el.declineInviteBtn) {
+    el.declineInviteBtn.addEventListener('click', () => {
+      pendingInviteFrom = null;
+      pendingDmOpenUser = null;
+      if (el.friendInviteBar) el.friendInviteBar.classList.add('hidden');
+    });
+  }
+
+  if (el.chatFindBtn) el.chatFindBtn.addEventListener('click', startRandomSearch);
+  if (el.chatFindNewBtn) el.chatFindNewBtn.addEventListener('click', startRandomSearch);
+  if (el.chatBackLobbyBtn) {
+    el.chatBackLobbyBtn.addEventListener('click', () => {
+      chatState = 'idle'; currentPartner = null; activeDmFriend = null;
+      resetChatHeader();
+      setChatControls();
+    });
+  }
+  if (el.chatNextBtn) {
+    el.chatNextBtn.addEventListener('click', () => {
+      if (chatState !== 'connected') return;
+      if (!nextConfirmArmed) {
+        nextConfirmArmed = true;
+        el.chatNextBtn.classList.add('confirm');
+        el.chatNextBtn.textContent = lang === 'bn' ? 'নিশ্চিত?' : 'Sure?';
+        clearTimeout(nextConfirmTimer);
+        nextConfirmTimer = setTimeout(() => {
+          nextConfirmArmed = false;
+          el.chatNextBtn.classList.remove('confirm');
+          el.chatNextBtn.textContent = 'Next';
+        }, 3000);
+        return;
+      }
+      startRandomSearch();
+    });
+  }
+  if (el.chatDiceBtn) {
+    el.chatDiceBtn.addEventListener('click', () => {
+      if (!el.chatMsgInput || el.chatMsgInput.disabled) return;
+      const pick = ICEBREAKERS[Math.floor(Math.random() * ICEBREAKERS.length)];
+      el.chatMsgInput.value = pick;
+      el.chatMsgInput.focus();
+    });
+  }
+  if (el.chatLeaveBtn) {
+    el.chatLeaveBtn.addEventListener('click', () => {
+      if (chatState === 'searching') socket.emit('cancel_search');
+      else if (chatState === 'connected') socket.emit('leave_chat');
+      chatState = 'idle'; activeRoomId = null; currentPartner = null; activeDmFriend = null;
+      resetChatHeader();
+      setChatControls();
+    });
+  }
+  if (el.chatAddFriendBtn) {
+    el.chatAddFriendBtn.addEventListener('click', () => {
+      if (!authToken || !currentUser) {
+        showToast(lang === 'bn' ? 'বন্ধু বানাতে লগইন করুন।' : 'Sign in to add friends.');
+        openAuthModal('login');
+        return;
+      }
+      socket.emit('friend_request');
+    });
+  }
+  let typingTimer = null;
+  if (el.chatMsgInput) {
+    el.chatMsgInput.addEventListener('input', () => {
+      if (chatState !== 'connected') return;
+      socket.emit('typing', true);
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(() => socket.emit('typing', false), 1200);
+    });
+  }
+  if (el.chatSendForm) {
+    el.chatSendForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!el.chatMsgInput) return;
+      const text = el.chatMsgInput.value.trim();
+      if (!text) return;
+      if (chatState === 'dm' && activeDmFriend && authToken) {
+        el.chatMsgInput.value = '';
+        appendChatMsg('me', text);
+        playUiSound('reply');
+        try {
+          const res = await fetch(`/api/dm/${encodeURIComponent(activeDmFriend.username)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+            body: JSON.stringify({ text })
+          });
+          if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            appendChatSys((d && d.error) || 'মেসেজ পাঠানো যায়নি।');
+          }
+        } catch {
+          appendChatSys('নেটওয়ার্ক সমস্যা—আবার চেষ্টা করুন।');
+        }
+        return;
+      }
+      if (chatState !== 'connected') return;
+      appendChatMsg('me', text);
+      playUiSound('reply');
+      socket.emit('send_message', { text });
+      el.chatMsgInput.value = '';
+      socket.emit('typing', false);
+    });
+  }
+
+  // Auth Modal Logic
+  function setAuthMode(mode) {
+    authMode = mode === 'register' ? 'register' : 'login';
+    const isReg = authMode === 'register';
+    if (el.authTabLogin) el.authTabLogin.classList.toggle('active', !isReg);
+    if (el.authTabRegister) el.authTabRegister.classList.toggle('active', isReg);
+    if (el.authEmailGroup) el.authEmailGroup.classList.toggle('hidden', !isReg);
+    if (el.authEmail) el.authEmail.required = false;
+    if (el.authDisplayGroup) el.authDisplayGroup.classList.toggle('hidden', !isReg);
+    if (el.authAvatarGroup) el.authAvatarGroup.classList.toggle('hidden', !isReg);
+    if (el.authSubmitBtn) el.authSubmitBtn.textContent = isReg ? 'একাউন্ট খুলুন' : 'লগইন করুন';
+    if (el.openResetPaneBtn) el.openResetPaneBtn.classList.toggle('hidden', isReg);
+    if (el.authErr) el.authErr.classList.add('hidden');
+  }
+  function openAuthModal(mode = 'login') {
+    setAuthMode(mode);
+    if (el.authMainPane) el.authMainPane.classList.remove('hidden');
+    if (el.authResetPane) el.authResetPane.classList.add('hidden');
+    if (el.authRecoveryPane) el.authRecoveryPane.classList.add('hidden');
+    showModal(el.authModal);
+  }
+  function closeAuthModal() { hideModal(el.authModal); }
+
+  if (el.openResetPaneBtn) {
+    el.openResetPaneBtn.addEventListener('click', () => {
+      resetTargetEmail = '';
+      if (el.authMainPane) el.authMainPane.classList.add('hidden');
+      if (el.authResetPane) el.authResetPane.classList.remove('hidden');
+      if (el.forgotForm) el.forgotForm.classList.remove('hidden');
+      if (el.resetForm) el.resetForm.classList.add('hidden');
+      if (el.forgotErr) el.forgotErr.classList.add('hidden');
+      if (el.resetErr) el.resetErr.classList.add('hidden');
+    });
+  }
+  if (el.backToLoginBtn) {
+    el.backToLoginBtn.addEventListener('click', () => {
+      if (el.authResetPane) el.authResetPane.classList.add('hidden');
+      if (el.authMainPane) el.authMainPane.classList.remove('hidden');
+    });
+  }
+  if (el.forgotForm) {
+    el.forgotForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (el.forgotErr) el.forgotErr.classList.add('hidden');
+      if (el.sendOtpBtn) el.sendOtpBtn.disabled = true;
+      const emailVal = el.forgotEmail.value.trim().toLowerCase();
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: emailVal })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (el.forgotErr) { el.forgotErr.textContent = (data && data.error) || 'Failed'; el.forgotErr.classList.remove('hidden'); }
+          return;
+        }
+        resetTargetEmail = emailVal;
+        if (el.forgotForm) el.forgotForm.classList.add('hidden');
+        if (el.resetForm) el.resetForm.classList.remove('hidden');
+        if (el.resetInfoMsg) {
+          el.resetInfoMsg.textContent = data.devOtp
+            ? `${data.message} কোড: ${data.devOtp}`
+            : data.message;
+        }
+        if (el.resetOtp) el.resetOtp.focus();
+      } catch {
+        if (el.forgotErr) { el.forgotErr.textContent = 'Network error'; el.forgotErr.classList.remove('hidden'); }
+      } finally {
+        if (el.sendOtpBtn) el.sendOtpBtn.disabled = false;
+      }
+    });
+  }
+  if (el.resetForm) {
+    el.resetForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (el.resetErr) el.resetErr.classList.add('hidden');
+      try {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: resetTargetEmail || (el.forgotEmail ? el.forgotEmail.value.trim().toLowerCase() : ''),
+            otp: el.resetOtp.value.trim(),
+            newPassword: el.resetNewPass.value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (el.resetErr) { el.resetErr.textContent = (data && data.error) || 'Failed'; el.resetErr.classList.remove('hidden'); }
+          return;
+        }
+        authToken = data.token;
+        currentUser = data.user;
+        localStorage.setItem('mk_token', authToken);
+        socket.emit('auth_socket', { token: authToken });
+        renderAuthState();
+        el.resetForm.reset();
+        if (el.forgotForm) el.forgotForm.reset();
+        closeAuthModal();
+        showToast('পাসওয়ার্ড পরিবর্তন ও লগইন সফল হয়েছে!');
+      } catch {
+        if (el.resetErr) { el.resetErr.textContent = 'Network error'; el.resetErr.classList.remove('hidden'); }
+      }
+    });
+  }
+
+  [el.openAuthBtn, el.chatGateLoginBtn, el.friendsGateLoginBtn].forEach((b) => { if (b) b.addEventListener('click', () => openAuthModal('login')); });
+  if (el.userChipBtn) el.userChipBtn.addEventListener('click', () => { switchView('friends'); switchProfileTab('posts'); });
+  if (el.closeAuthModalBtn) el.closeAuthModalBtn.addEventListener('click', closeAuthModal);
+  if (el.authModal) el.authModal.addEventListener('click', (e) => { if (e.target === el.authModal) closeAuthModal(); });
+  if (el.authTabLogin) el.authTabLogin.addEventListener('click', () => setAuthMode('login'));
+  if (el.authTabRegister) el.authTabRegister.addEventListener('click', () => setAuthMode('register'));
+  if (el.authAvatarPicker) {
+    el.authAvatarPicker.querySelectorAll('.av-pick').forEach((b) => {
+      b.addEventListener('click', () => {
+        regAvatar = b.getAttribute('data-av') || 'boy';
+        el.authAvatarPicker.querySelectorAll('.av-pick').forEach((x) => x.classList.toggle('active', x === b));
+      });
+    });
+  }
+  if (el.authForm) {
+    el.authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (el.authErr) el.authErr.classList.add('hidden');
+      const url = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const body = authMode === 'register'
+        ? { email: el.authEmail ? el.authEmail.value.trim() : '', username: el.authUsername.value.trim(), password: el.authPassword.value, displayName: el.authDisplayName.value.trim(), avatar: regAvatar }
+        : { username: el.authUsername.value.trim(), password: el.authPassword.value };
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (el.authErr) { el.authErr.textContent = (data && data.error) || 'Failed'; el.authErr.classList.remove('hidden'); }
+          return;
+        }
+        authToken = data.token;
+        currentUser = data.user;
+        localStorage.setItem('mk_token', authToken);
+        socket.emit('auth_socket', { token: authToken });
+        renderAuthState();
+        el.authForm.reset();
+        closeAuthModal();
+        showToast(authMode === 'register' ? 'একাউন্ট তৈরি ও লগইন সফল হয়েছে!' : 'সফলভাবে লগইন হয়েছে!');
+      } catch {
+        if (el.authErr) { el.authErr.textContent = 'Network error'; el.authErr.classList.remove('hidden'); }
+      }
+    });
+  }
+  if (el.doneRecoveryBtn) el.doneRecoveryBtn.addEventListener('click', closeAuthModal);
+  if (el.logoutBtn) {
+    el.logoutBtn.addEventListener('click', async () => {
+      if (authToken) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${authToken}` } }).catch(() => {});
+      authToken = ''; currentUser = null; chatState = 'idle'; currentPartner = null;
+      localStorage.removeItem('mk_token');
+      resetChatHeader();
+      setChatControls();
+      socket.emit('auth_socket', { token: '' });
+      renderAuthState();
+      showToast('লগআউট হয়েছে।');
+    });
+  }
+
+  async function restoreSession() {
+    if (!authToken) { renderAuthState(); return; }
+    try {
+      const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` }, cache: 'no-store' });
+      if (!res.ok) { authToken = ''; localStorage.removeItem('mk_token'); renderAuthState(); return; }
+      const data = await res.json();
+      if (data && data.ok && data.user) {
+        currentUser = data.user;
+        if (socket.connected) socket.emit('auth_socket', { token: authToken });
+        loadMyPosts();
+      }
+    } catch {}
+    renderAuthState();
+  }
+
+  // Remaining Wall UI Event Bindings
+  if (el.themeToggleBtn) el.themeToggleBtn.addEventListener('click', () => applyTheme(themeMode === 'dark' ? 'light' : 'dark'));
+  if (el.langToggleBtn) el.langToggleBtn.addEventListener('click', () => { lang = lang === 'bn' ? 'en' : 'bn'; applyLanguage(); });
+  document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeTab = btn.getAttribute('data-tab') || 'trending';
+      document.querySelectorAll('.tab-btn[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+      fetchPosts(true);
+    });
+  });
+  document.querySelectorAll('.cat-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeCat = btn.getAttribute('data-cat') || 'all';
+      document.querySelectorAll('.cat-pill').forEach((b) => b.classList.toggle('active', b === btn));
+      fetchPosts(true);
+    });
+  });
+  let searchTimer = null;
+  if (el.searchInput) {
+    el.searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { searchQuery = el.searchInput.value.trim(); fetchPosts(true); }, 260);
+    });
+  }
+  if (el.loadMoreBtn) el.loadMoreBtn.addEventListener('click', () => { currentPage += 1; fetchPosts(false); });
+
+  const openWrite = () => { if (el.writeErrorMsg) el.writeErrorMsg.classList.add('hidden'); showModal(el.writeModal); if (el.postBodyInput) el.postBodyInput.focus(); };
+  const closeWrite = () => { hideModal(el.writeModal); };
+  [el.heroWriteBtn, el.emptyWriteBtn, el.mnavWriteBtn].forEach((b) => { if (b) b.addEventListener('click', openWrite); });
+  if (el.closeWriteModalBtn) el.closeWriteModalBtn.addEventListener('click', closeWrite);
+  if (el.writeModal) el.writeModal.addEventListener('click', (e) => { if (e.target === el.writeModal) closeWrite(); });
+  if (el.writeCatPicker) {
+    el.writeCatPicker.querySelectorAll('.pick-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedWriteCat = btn.getAttribute('data-val') || 'secret';
+        el.writeCatPicker.querySelectorAll('.pick-chip').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+  }
+  if (el.writeThemePicker) {
+    el.writeThemePicker.querySelectorAll('.swatch[data-theme-val]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedWriteTheme = btn.getAttribute('data-theme-val') || 'paper';
+        el.writeThemePicker.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('active', b === btn));
+        if (el.postBodyInput) {
+          el.postBodyInput.style.borderTop = '';
+          el.postBodyInput.className = `textarea-input theme-${selectedWriteTheme}`;
+        }
+      });
+    });
+  }
+  if (el.writeCustomColor) {
+    el.writeCustomColor.addEventListener('input', () => {
+      selectedWriteTheme = el.writeCustomColor.value;
+      if (el.writeThemePicker) el.writeThemePicker.querySelectorAll('.swatch[data-theme-val]').forEach((b) => b.classList.remove('active'));
+      if (el.writeCustomSwatch) el.writeCustomSwatch.classList.add('active');
+      if (el.postBodyInput) {
+        el.postBodyInput.className = 'textarea-input theme-paper';
+        el.postBodyInput.style.borderTop = `4px solid ${selectedWriteTheme}`;
+      }
+    });
+  }
+  if (el.postBodyInput && el.charCountText) {
+    el.postBodyInput.addEventListener('input', () => { el.charCountText.textContent = `${el.postBodyInput.value.length} / 1200`; });
+  }
+  if (el.writeForm) {
+    el.writeForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (el.writeErrorMsg) el.writeErrorMsg.classList.add('hidden');
+      if (el.submitPostBtn) el.submitPostBtn.disabled = true;
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (authToken) headers.Authorization = `Bearer ${authToken}`;
+        const res = await fetch('/api/posts', {
+          method: 'POST', headers,
+          body: JSON.stringify({
+            category: selectedWriteCat, theme: selectedWriteTheme,
+            title: el.postTitleInput.value.trim(), body: el.postBodyInput.value.trim(), authorTag: el.postAuthorInput.value.trim()
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (el.writeErrorMsg) { el.writeErrorMsg.textContent = (data && data.error) || 'Failed'; el.writeErrorMsg.classList.remove('hidden'); }
+          return;
+        }
+        el.writeForm.reset();
+        playUiSound('reply');
+        selectedWriteTheme = 'paper';
+        if (el.postBodyInput) {
+          el.postBodyInput.className = 'textarea-input theme-paper';
+          el.postBodyInput.style.borderTop = '';
+        }
+        if (el.writeThemePicker) {
+          el.writeThemePicker.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('active', b.getAttribute('data-theme-val') === 'paper'));
+        }
+        if (el.charCountText) el.charCountText.textContent = '0 / 1200';
+        closeWrite();
+        if (data.pending) {
+          showToast(lang === 'bn'
+            ? 'আপনার পোস্টটি জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলেই ওয়ালে দেখাবে।'
+            : 'Post submitted! It will appear on the wall once approved by Admin.');
+        } else {
+          loadedPosts.unshift(data.post);
+          switchView('wall');
+          renderFeed();
+          showToast(t('posted'));
+        }
+      } finally { if (el.submitPostBtn) el.submitPostBtn.disabled = false; }
+    });
+  }
+
+  if (el.closeDetailModalBtn) el.closeDetailModalBtn.addEventListener('click', closeDetailModal);
+  if (el.detailModal) el.detailModal.addEventListener('click', (e) => { if (e.target === el.detailModal) closeDetailModal(); });
+  if (el.detailStoryBtn) el.detailStoryBtn.addEventListener('click', () => { if (activeDetailPost) openStoryCardModal(activeDetailPost); });
+  if (el.commentForm) {
+    el.commentForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!activeDetailPost) return;
+      if (el.commentErrorMsg) el.commentErrorMsg.classList.add('hidden');
+      try {
+        const res = await fetch(`/api/posts/${encodeURIComponent(activeDetailPost.id)}/comments`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            body: el.commentBodyInput.value.trim(),
+            authorTag: el.commentAuthorInput.value.trim(),
+            parentId: activeReplyParentId || undefined
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (el.commentErrorMsg) { el.commentErrorMsg.textContent = (data && data.error) || 'Failed'; el.commentErrorMsg.classList.remove('hidden'); }
+          return;
+        }
+        el.commentBodyInput.value = '';
+        clearReplyTarget();
+        playUiSound('reply');
+        activeDetailPost.comments = [...(activeDetailPost.comments || []), data.comment];
+        activeDetailPost.commentCount = data.commentCount;
+        const inFeed = loadedPosts.find((p) => p.id === activeDetailPost.id);
+        if (inFeed) inFeed.commentCount = data.commentCount;
+        renderDetailModal(activeDetailPost);
+        renderFeed();
+        showToast(t('commented'));
+      } catch {}
+    });
+  }
+
+  const closeStory = () => { hideModal(el.storyModal); };
+  if (el.closeStoryModalBtn) el.closeStoryModalBtn.addEventListener('click', closeStory);
+  if (el.storyModal) el.storyModal.addEventListener('click', (e) => { if (e.target === el.storyModal) closeStory(); });
+  if (el.downloadStoryPngBtn && el.storyCanvas) {
+    el.downloadStoryPngBtn.addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.download = `twostrangersplus-${storyStyle}-${(activeStoryPost && activeStoryPost.id) || 'card'}.png`;
+      a.href = el.storyCanvas.toDataURL('image/png');
+      a.click();
+    });
+  }
+  if (el.nativeShareStoryBtn && el.storyCanvas) {
+    el.nativeShareStoryBtn.addEventListener('click', () => {
+      el.storyCanvas.toBlob(async (blob) => {
+        if (!blob) return;
+        const file = new File([blob], `twostrangersplus-${storyStyle}.png`, { type: 'image/png' });
+        try {
+          if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Two Strangers+' });
+          else await navigator.share({ title: 'Two Strangers+', url: `${location.origin}/post/${activeStoryPost ? activeStoryPost.id : ''}` });
+        } catch {}
+      }, 'image/png');
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closeWrite(); closeDetailModal(); closeStory(); closeAuthModal(); hideModal(el.iosInstallModal); closeUnfriendModal(); }
+  });
+
+  applyTheme(themeMode);
+  applyLanguage();
+  restoreSession();
+  fetchPosts(true).then(() => {
+    const initId = document.body.dataset.initialPost;
+    if (initId) openPostDetail(initId);
+  });
+})();

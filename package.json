@@ -1,0 +1,16 @@
+{
+  "name": "twostrangersplus",
+  "version": "1.0.0",
+  "description": "Two Strangers+ — Anonymous Secret Wall, Advice & 1-on-1 Random Chat",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
