@@ -59,6 +59,70 @@ const ADMIN_PIN_FILE = resolveDataFile('admin-pin.json');
 const USERS_FILE = resolveDataFile('users.json');
 const SETTINGS_FILE = resolveDataFile('settings.json');
 const DMS_FILE = resolveDataFile('dms.json');
+const VISITS_FILE = resolveDataFile('visits.json');
+
+// Real Visitor & Session Analytics (BD UTC+6 day rollover, persisted across restarts)
+function getBdDayKey() {
+  return new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
+}
+let visitStats = { dayKey: getBdDayKey(), todayVisits: 0, totalVisits: 0 };
+const todayUniqueIps = new Set();
+const sessionLastSeen = new Map(); // ipHash -> lastCountedTs
+let visitsDirty = false;
+try {
+  if (fs.existsSync(VISITS_FILE)) {
+    const sv = JSON.parse(fs.readFileSync(VISITS_FILE, 'utf8'));
+    if (sv && typeof sv === 'object') {
+      visitStats.totalVisits = Number(sv.totalVisits) || 0;
+      if (sv.dayKey === getBdDayKey()) {
+        visitStats.todayVisits = Number(sv.todayVisits) || 0;
+        if (Array.isArray(sv.todayIps)) sv.todayIps.forEach((h) => todayUniqueIps.add(h));
+      }
+    }
+  }
+} catch {}
+
+function saveVisitsToDisk(sync = false) {
+  visitsDirty = false;
+  const payload = JSON.stringify({
+    dayKey: visitStats.dayKey,
+    todayVisits: visitStats.todayVisits,
+    totalVisits: visitStats.totalVisits,
+    todayIps: Array.from(todayUniqueIps).slice(-25000)
+  });
+  try {
+    if (sync) fs.writeFileSync(VISITS_FILE, payload, 'utf8');
+    else fs.writeFile(VISITS_FILE, payload, 'utf8', () => {});
+  } catch {}
+}
+
+function recordVisit(ipHash) {
+  if (!ipHash) return;
+  const curDay = getBdDayKey();
+  if (visitStats.dayKey !== curDay) {
+    visitStats.dayKey = curDay;
+    visitStats.todayVisits = 0;
+    todayUniqueIps.clear();
+    sessionLastSeen.clear();
+    visitsDirty = true;
+  }
+  if (!todayUniqueIps.has(ipHash)) {
+    todayUniqueIps.add(ipHash);
+    visitsDirty = true;
+  }
+  const now = Date.now();
+  const prev = sessionLastSeen.get(ipHash) || 0;
+  if (now - prev > 30 * 60 * 1000) {
+    sessionLastSeen.set(ipHash, now);
+    visitStats.todayVisits += 1;
+    visitStats.totalVisits += 1;
+    visitsDirty = true;
+    if (sessionLastSeen.size > 20000) {
+      const first = sessionLastSeen.keys().next().value;
+      if (first) sessionLastSeen.delete(first);
+    }
+  }
+}
 
 // Persistent Friend Direct Messages (pairKey -> [{ id, from, text, ts }])
 const dmsByPair = new Map();
@@ -741,6 +805,7 @@ setInterval(() => {
   if (postsDirty) savePostsToDisk(false);
   if (usersDirty) saveUsersToDisk(false);
   if (dmsDirty) saveDmsToDisk(false);
+  if (visitsDirty) saveVisitsToDisk(false);
 }, 8000).unref();
 
 process.on('SIGTERM', () => {
@@ -749,6 +814,7 @@ process.on('SIGTERM', () => {
   saveUsersToDisk(true);
   saveSettingsToDisk(true);
   saveDmsToDisk(true);
+  saveVisitsToDisk(true);
   process.exit(0);
 });
 process.on('SIGINT', () => {
@@ -757,6 +823,7 @@ process.on('SIGINT', () => {
   saveUsersToDisk(true);
   saveSettingsToDisk(true);
   saveDmsToDisk(true);
+  saveVisitsToDisk(true);
   process.exit(0);
 });
 
@@ -995,6 +1062,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 // ============================================================
 app.get('/api/posts', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  recordVisit(hashIp(getClientIp(req)));
   const tab = String(req.query.tab || 'trending').toLowerCase();
   const category = String(req.query.category || 'all').toLowerCase();
   const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
@@ -1230,8 +1298,27 @@ app.get('/api/admin/stats', (req, res) => {
     if ((p.createdAt || 0) >= todayTs) todayPosts += 1;
   }
 
+  const curDay = getBdDayKey();
+  if (visitStats.dayKey !== curDay) {
+    visitStats.dayKey = curDay;
+    visitStats.todayVisits = 0;
+    todayUniqueIps.clear();
+  }
+  const realOnline = io.sockets.sockets.size;
+  const activeRooms = chatRooms.size;
+  const chattingUsers = activeRooms * 2;
+  const waitingInQueue = chatQueue.length;
+
   return res.json({
     ok: true,
+    liveOnline: realOnline,
+    activeRooms,
+    chattingUsers,
+    waitingInQueue,
+    todayUniqueVisitors: todayUniqueIps.size,
+    todayVisits: visitStats.todayVisits,
+    totalVisits: visitStats.totalVisits,
+    registeredUsers: usersByUsername.size,
     totalPosts: posts.length,
     todayPosts,
     totalComments,
@@ -1861,7 +1948,17 @@ function addMutualFriends(lowerA, lowerB) {
   saveUsersToDisk(false);
 }
 
+function getSocketIp(socket) {
+  const h = (socket && socket.handshake && socket.handshake.headers) || {};
+  const cf = h['cf-connecting-ip'];
+  if (typeof cf === 'string' && cf.trim()) return cf.trim();
+  const xff = h['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim();
+  return (socket && socket.handshake && socket.handshake.address) || 'unknown';
+}
+
 io.on('connection', (socket) => {
+  recordVisit(hashIp(getSocketIp(socket)));
   broadcastChatStats();
 
   function getOrCreateChatState() {

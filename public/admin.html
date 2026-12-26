@@ -11,10 +11,14 @@
     .adm-shell { max-width: 980px; margin: 24px auto; padding: 0 16px 48px; }
     .adm-card { background: var(--card); border: 1px solid var(--border-strong); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
     .adm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
-    .adm-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .adm-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
     .adm-stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
-    .adm-stat span { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-    .adm-stat strong { font-size: 1.35rem; color: var(--heading); }
+    .adm-stat.live-card { border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.05); }
+    .adm-stat span { display: block; font-size: 0.71rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 2px; }
+    .adm-stat strong { font-size: 1.32rem; color: var(--heading); display: block; line-height: 1.25; }
+    .adm-stat small { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+    .adm-sec-lbl { font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 4px 0 8px; display: flex; align-items: center; gap: 6px; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block; box-shadow: 0 0 0 3px rgba(16,185,129,0.2); }
     .adm-toggle-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; }
     .adm-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
     .adm-row { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
@@ -70,7 +74,37 @@
         </div>
       </form>
 
+      <div class="adm-sec-lbl"><i class="live-dot"></i> Live Traffic, Visitors &amp; Chat Monitor (Auto-updates every 5s)</div>
       <div class="adm-grid">
+        <div class="adm-stat live-card">
+          <span>এখন লাইভে আছে (Online)</span>
+          <strong id="stLiveOnline" style="color:#34d399;">0</strong>
+          <small>সাইটে অ্যাক্টিভ ভিজিটর</small>
+        </div>
+        <div class="adm-stat live-card">
+          <span>এখন চ্যাট করছে (Chatting)</span>
+          <strong id="stChatting" style="color:#38bdf8;">0</strong>
+          <small id="stChatRooms">0 active rooms</small>
+        </div>
+        <div class="adm-stat">
+          <span>চ্যাট পার্টনার খুঁজছে</span>
+          <strong id="stQueue">0</strong>
+          <small>Waiting in queue</small>
+        </div>
+        <div class="adm-stat">
+          <span>আজকের ভিজিটর (Today)</span>
+          <strong id="stTodayUnique">0</strong>
+          <small id="stTodayVisits">0 sessions today</small>
+        </div>
+        <div class="adm-stat">
+          <span>মোট ভিজিট (All-Time)</span>
+          <strong id="stTotalVisits">0</strong>
+          <small id="stRegUsers">0 accounts</small>
+        </div>
+      </div>
+
+      <div class="adm-sec-lbl">Confession Wall &amp; Moderation</div>
+      <div class="adm-grid" style="margin-bottom:16px;">
         <div class="adm-stat"><span>Pending Approval</span><strong id="stPending" style="color:#fbbf24;">0</strong></div>
         <div class="adm-stat"><span>Total Posts</span><strong id="stPosts">0</strong></div>
         <div class="adm-stat"><span>Today's Posts</span><strong id="stToday">0</strong></div>
@@ -118,6 +152,33 @@
         return res.json();
       }
 
+      function renderStatsOnly(st) {
+        $('stLiveOnline').textContent = st.liveOnline || 0;
+        $('stChatting').textContent = st.chattingUsers || 0;
+        $('stChatRooms').textContent = `${st.activeRooms || 0} active rooms`;
+        $('stQueue').textContent = st.waitingInQueue || 0;
+        $('stTodayUnique').textContent = st.todayUniqueVisitors || 0;
+        $('stTodayVisits').textContent = `${st.todayVisits || 0} visits today`;
+        $('stTotalVisits').textContent = st.totalVisits || 0;
+        $('stRegUsers').textContent = `${st.registeredUsers || 0} accounts`;
+        $('stPending').textContent = st.pendingCount || 0;
+        $('tabPendingBtn').textContent = `Pending (${st.pendingCount || 0})`;
+        $('stPosts').textContent = st.totalPosts;
+        $('stToday').textContent = st.todayPosts;
+        $('stComments').textContent = st.totalComments;
+        $('stReported').textContent = st.reportedCount;
+        $('serverMeta').textContent = `RAM: ${st.memoryMB} MB · Banned IPs: ${st.bannedIpsCount} · Uptime: ${Math.floor(st.uptimeSeconds / 60)}m`;
+      }
+
+      async function pollStatsQuietly() {
+        if (!pin || $('panelBox').classList.contains('hidden')) return;
+        try {
+          const st = await api('/api/admin/stats');
+          renderStatsOnly(st);
+        } catch {}
+      }
+      setInterval(pollStatsQuietly, 5000);
+
       async function loadAll() {
         try {
           const st = await api('/api/admin/stats');
@@ -129,13 +190,7 @@
           const pl = await api(`/api/admin/posts?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent($('admSearch').value.trim())}`);
           $('loginBox').classList.add('hidden');
           $('panelBox').classList.remove('hidden');
-          $('stPending').textContent = st.pendingCount || 0;
-          $('tabPendingBtn').textContent = `Pending (${st.pendingCount || 0})`;
-          $('stPosts').textContent = st.totalPosts;
-          $('stToday').textContent = st.todayPosts;
-          $('stComments').textContent = st.totalComments;
-          $('stReported').textContent = st.reportedCount;
-          $('serverMeta').textContent = `RAM: ${st.memoryMB} MB · Banned IPs: ${st.bannedIpsCount} · Uptime: ${Math.floor(st.uptimeSeconds / 60)}m`;
+          renderStatsOnly(st);
 
           requireApproval = Boolean(st.requirePostApproval);
           const tBtn = $('toggleApprovalBtn');
