@@ -2453,6 +2453,45 @@
     if (e.key === 'Escape') { closeWrite(); closeDetailModal(); closeStory(); closeAuthModal(); hideModal(el.iosInstallModal); closeUnfriendModal(); }
   });
 
+  // Mobile virtual keyboard handler: keeps topbar/chat header pinned & hides bottom nav while typing
+  let baseViewportH = window.innerHeight;
+  function syncVisualViewport() {
+    const vv = window.visualViewport;
+    const h = vv ? vv.height : window.innerHeight;
+    const topOff = vv ? vv.offsetTop : 0;
+    if (h > baseViewportH) baseViewportH = h;
+    document.documentElement.style.setProperty('--vvh', `${Math.round(h)}px`);
+    document.documentElement.style.setProperty('--vvt', `${Math.round(topOff)}px`);
+
+    const isMobile = window.innerWidth <= 768;
+    const activeEl = document.activeElement;
+    const isTextFocused = Boolean(
+      activeEl && (activeEl.tagName === 'TEXTAREA' || (activeEl.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'color', 'range'].includes(activeEl.type)))
+    );
+    const heightShrank = baseViewportH - h > 110;
+    const kbOpen = isMobile && (heightShrank || (isTextFocused && document.body.classList.contains('in-chat-view')));
+    document.body.classList.toggle('keyboard-open', kbOpen);
+
+    if (document.body.classList.contains('in-chat-view')) {
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      if (el.chatMessages) el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+    }
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncVisualViewport);
+    window.visualViewport.addEventListener('scroll', syncVisualViewport);
+  }
+  window.addEventListener('resize', syncVisualViewport);
+  document.addEventListener('focusin', (e) => {
+    if (window.innerWidth <= 768 && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      setTimeout(syncVisualViewport, 60);
+    }
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(syncVisualViewport, 120);
+  });
+  syncVisualViewport();
+
   applyTheme(themeMode);
   applyLanguage();
   // Instant 0ms feed paint from local cache while fresh API fetch runs in parallel

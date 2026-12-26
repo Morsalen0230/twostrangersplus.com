@@ -722,8 +722,19 @@ a:hover { text-decoration: underline; }
 
 /* Lock page scroll completely while inside Chat view */
 body.in-chat-view {
-  height: 100dvh;
+  position: fixed;
+  top: var(--vvt, 0px);
+  left: 0;
+  right: 0;
+  width: 100%;
+  height: var(--vvh, 100dvh);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+body.in-chat-view .topbar {
+  position: relative;
+  flex-shrink: 0;
 }
 body.in-chat-view .site-footer,
 body.in-chat-view #pwaBanner {
@@ -731,7 +742,9 @@ body.in-chat-view #pwaBanner {
 }
 body.in-chat-view #chatView {
   padding: 12px 16px;
-  height: calc(100dvh - 59px);
+  flex: 1;
+  min-height: 0;
+  height: auto;
   display: flex;
   flex-direction: column;
 }
@@ -1592,13 +1605,22 @@ body.in-chat-view .chat-shell {
   .mnav-btn .btn-ico { width: 21px; height: 21px; }
   .mnav-btn.active { color: var(--accent-text); background: var(--accent-soft); font-weight: 700; }
 
+  body.keyboard-open .mobile-bottom-nav {
+    display: none !important;
+  }
   body.in-chat-view #chatView {
-    padding: 0;
-    height: calc(100dvh - 62px - 60px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 0 0 calc(60px + env(safe-area-inset-bottom, 0px)) 0;
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+  body.in-chat-view.keyboard-open #chatView {
+    padding-bottom: 0;
   }
   body.in-chat-view .chat-shell {
     margin: 0;
     max-width: 100%;
+    min-height: 0;
     border-radius: 0;
     border-left: none;
     border-right: none;
