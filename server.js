@@ -33,7 +33,7 @@ const DEFAULT_ADMIN_PIN = (process.env.ADMIN_PIN || '78787878').trim();
 const IP_SALT = (process.env.IP_SALT || 'mk_bd_salt_2026').trim();
 
 const VALID_CATEGORIES = new Set(['love', 'campus', 'family', 'secret', 'advice']);
-const VALID_THEMES = new Set(['paper', 'warm', 'mint', 'rose', 'sky', 'night']);
+const VALID_THEMES = new Set(['none', 'paper', 'emerald', 'indigo', 'crimson', 'amber', 'slate', 'ocean', 'warm', 'mint', 'rose', 'sky', 'night']);
 const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
@@ -754,12 +754,14 @@ app.post('/api/posts', (req, res) => {
     return res.status(429).json({ error: 'অনেক দ্রুত পোস্ট করছেন—কিছুক্ষণ পর আবার চেষ্টা করুন।' });
   }
 
-  const category = String((req.body && req.body.category) || 'secret').trim().toLowerCase();
-  const rawTheme = String((req.body && req.body.theme) || 'paper').trim().toLowerCase();
-  const title = String((req.body && req.body.title) || '').trim().slice(0, 90);
+  const category = String((req.body && req.body.category) || '').trim().toLowerCase();
+  const rawTheme = String((req.body && req.body.theme) || 'none').trim().toLowerCase();
+  const title = String((req.body && req.body.title) || '').trim().slice(0, 65);
   const body = String((req.body && req.body.body) || '').trim().slice(0, 1200);
+  const authUser = getUserByToken(extractBearer(req));
   const rawAuthor = String((req.body && (req.body.authorTag || req.body.alias)) || '').trim().slice(0, 32);
-  const authorTag = rawAuthor || 'নামহীন';
+  // Logged-in users ALWAYS post with their account displayName (cannot spoof); guests can type any custom name
+  const authorTag = authUser ? (authUser.displayName || authUser.username) : (rawAuthor || 'নামহীন');
 
   if (body.length < 15) {
     return res.status(400).json({ error: 'কমপক্ষে ১৫ অক্ষরের মধ্যে আপনার মনের কথা লিখুন।' });
@@ -769,15 +771,15 @@ app.post('/api/posts', (req, res) => {
 
   const id = `mk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   const status = appSettings.requirePostApproval ? 'pending' : 'approved';
-  const authUser = getUserByToken(extractBearer(req));
   const newPost = {
     id,
-    category: VALID_CATEGORIES.has(category) ? category : 'secret',
-    theme: isValidThemeOrHex(rawTheme) ? rawTheme : 'paper',
+    category: VALID_CATEGORIES.has(category) ? category : '',
+    theme: isValidThemeOrHex(rawTheme) ? rawTheme : 'none',
     title,
     body,
     authorTag,
     ownerUsername: authUser ? authUser.username.toLowerCase() : '',
+    isVerifiedAuthor: Boolean(authUser),
     status,
     pinned: false,
     reactions: { heart: 0, hug: 0, insight: 0, wow: 0 },

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>Two Strangers+ · Admin Control</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=17" />
+  <link rel="stylesheet" href="/styles.css?v=22" />
   <style>
     .adm-shell { max-width: 980px; margin: 24px auto; padding: 0 16px 48px; }
     .adm-card { background: var(--card); border: 1px solid var(--border-strong); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
@@ -73,8 +73,8 @@
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <button type="button" class="adm-btn accent" data-filter="pending" id="tabPendingBtn">Pending (0)</button>
-        <button type="button" class="adm-btn" data-filter="all">All Posts</button>
+        <button type="button" class="adm-btn" data-filter="pending" id="tabPendingBtn">Pending (0)</button>
+        <button type="button" class="adm-btn accent" data-filter="all" id="tabAllBtn">All Posts</button>
         <button type="button" class="adm-btn" data-filter="reported">Reported</button>
         <button type="button" class="adm-btn" data-filter="pinned">Pinned</button>
         <button type="button" class="adm-btn" data-filter="hidden">Hidden</button>
@@ -89,7 +89,8 @@
   <script>
     (() => {
       let pin = sessionStorage.getItem('mk_admin_pin') || '';
-      let filter = 'pending';
+      let filter = 'all';
+      let didInitialAutoPick = false;
       let requireApproval = true;
       const $ = (id) => document.getElementById(id);
       const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -105,10 +106,13 @@
 
       async function loadAll() {
         try {
-          const [st, pl] = await Promise.all([
-            api('/api/admin/stats'),
-            api(`/api/admin/posts?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent($('admSearch').value.trim())}`)
-          ]);
+          const st = await api('/api/admin/stats');
+          if (!didInitialAutoPick) {
+            didInitialAutoPick = true;
+            filter = (st.pendingCount || 0) > 0 ? 'pending' : 'all';
+            document.querySelectorAll('[data-filter]').forEach((x) => x.classList.toggle('accent', x.getAttribute('data-filter') === filter));
+          }
+          const pl = await api(`/api/admin/posts?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent($('admSearch').value.trim())}`);
           $('loginBox').classList.add('hidden');
           $('panelBox').classList.remove('hidden');
           $('stPending').textContent = st.pendingCount || 0;

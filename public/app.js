@@ -32,6 +32,7 @@
       tabLatest: 'নতুন',
       tabAdvice: 'পরামর্শ চাই',
       catAll: 'সব',
+      catNone: 'ক্যাটাগরি ছাড়া',
       catLove: 'ভালোবাসা',
       catCampus: 'ক্যাম্পাস',
       catFamily: 'পরিবার',
@@ -40,9 +41,9 @@
       emptyText: 'এই ক্যাটাগরিতে এখনো কোনো পোস্ট পাওয়া যায়নি। প্রথম গল্পটি আপনিই লিখুন!',
       loadMore: 'আরও গল্প দেখুন',
       writeModalTitle: 'আপনার মনের কথা লিখুন',
-      lblCategory: 'ক্যাটাগরি বেছে নিন',
-      lblTheme: 'কার্ডের রঙ',
-      lblTitle: 'শিরোনাম (ঐচ্ছিক)',
+      lblCategory: 'ক্যাটাগরি (ঐচ্ছিক)',
+      lblTheme: 'পোস্ট ব্যাকগ্রাউন্ড রঙ (ঐচ্ছিক)',
+      lblTitle: 'শিরোনাম (ঐচ্ছিক, সর্বোচ্চ ৬৫ অক্ষর)',
       lblBody: 'আপনার কথা',
       lblAlias: 'আপনার নাম (খালি রাখলে "নামহীন" দেখাবে)',
       safetyNote: 'পোস্টটি অ্যাডমিন অ্যাপ্রুভালের পর ওয়ালে দেখাবে',
@@ -123,6 +124,7 @@
       tabLatest: 'Latest',
       tabAdvice: 'Need Advice',
       catAll: 'All',
+      catNone: 'No category',
       catLove: 'Love',
       catCampus: 'Campus',
       catFamily: 'Family',
@@ -131,9 +133,9 @@
       emptyText: 'No posts in this category yet. Be the first to share!',
       loadMore: 'Load more stories',
       writeModalTitle: 'Share your thoughts anonymously',
-      lblCategory: 'Choose category',
-      lblTheme: 'Card theme',
-      lblTitle: 'Short title (optional)',
+      lblCategory: 'Category (optional)',
+      lblTheme: 'Post background color (optional)',
+      lblTitle: 'Short title (optional, max 65 chars)',
       lblBody: 'Your story',
       lblAlias: 'Your name (leave blank for Anonymous)',
       safetyNote: 'Posts appear on the wall after Admin approval',
@@ -211,8 +213,8 @@
   let activeStoryPost = null;
   let storyStyle = 'story916'; // 'story916' | 'square11' | 'poster45'
   let storyTheme = 'paper';
-  let selectedWriteCat = 'secret';
-  let selectedWriteTheme = 'paper';
+  let selectedWriteCat = 'none';
+  let selectedWriteTheme = 'none';
 
   let authToken = localStorage.getItem('mk_token') || '';
   let currentUser = null;
@@ -395,8 +397,10 @@
     writeCatPicker: $('writeCatPicker'),
     writeThemePicker: $('writeThemePicker'),
     postTitleInput: $('postTitleInput'),
+    titleCountText: $('titleCountText'),
     postBodyInput: $('postBodyInput'),
     postAuthorInput: $('postAuthorInput'),
+    postAuthorHint: $('postAuthorHint'),
     charCountText: $('charCountText'),
     writeErrorMsg: $('writeErrorMsg'),
     submitPostBtn: $('submitPostBtn'),
@@ -544,6 +548,7 @@
   // ============================================================
   function switchView(view) {
     activeView = view;
+    document.body.classList.toggle('in-chat-view', view === 'chat');
     if (el.wallView) el.wallView.classList.toggle('hidden', view !== 'wall');
     if (el.chatView) el.chatView.classList.toggle('hidden', view !== 'chat');
     if (el.friendsView) el.friendsView.classList.toggle('hidden', view !== 'friends');
@@ -658,13 +663,21 @@
     return row;
   }
 
+  const FB_COLOR_THEMES = new Set(['emerald', 'ocean', 'indigo', 'crimson', 'amber', 'slate']);
+
+  function isLightHex(hex) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
+  }
+
   function createPostCard(post) {
     const card = document.createElement('article');
-    const isHex = typeof post.theme === 'string' && /^#[0-9a-f]{6}$/i.test(post.theme);
-    card.className = `post-card ${isHex ? 'theme-paper' : `theme-${post.theme || 'paper'}`}`;
-    if (isHex) {
-      card.style.borderLeft = `3px solid ${post.theme}`;
-    }
+    const rawTheme = String(post.theme || 'none').toLowerCase();
+    const isHex = /^#[0-9a-f]{6}$/i.test(rawTheme);
+    const isFbColor = FB_COLOR_THEMES.has(rawTheme) || isHex;
+    card.className = `post-card ${!isFbColor && rawTheme !== 'none' ? `theme-${rawTheme}` : 'theme-paper'}`;
     const top = document.createElement('div');
     top.className = 'card-top';
 
@@ -695,28 +708,64 @@
       pin.innerHTML = `<svg width="12" height="12" aria-hidden="true"><use href="#ico-pin"></use></svg><span>${t('pinned')}</span>`;
       badges.appendChild(pin);
     }
-    const cat = document.createElement('span');
-    cat.className = `cat-badge cat-${post.category || 'secret'}`;
-    cat.textContent = (CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) || post.category;
-    badges.appendChild(cat);
+    if (post.category && CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) {
+      const cat = document.createElement('button');
+      cat.type = 'button';
+      cat.className = `cat-badge cat-${post.category}`;
+      cat.textContent = CAT_LABELS[lang][post.category];
+      cat.title = lang === 'bn' ? 'এই ক্যাটাগরি দেখুন' : 'Filter by category';
+      cat.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        activeCat = post.category;
+        document.querySelectorAll('.cat-pill').forEach((b) => b.classList.toggle('active', b.getAttribute('data-cat') === activeCat));
+        fetchPosts(true);
+      });
+      badges.appendChild(cat);
+    }
 
     top.appendChild(authorLine);
     top.appendChild(badges);
     card.appendChild(top);
 
     const clickArea = document.createElement('div');
-    clickArea.className = 'card-click-area';
-    clickArea.addEventListener('click', () => openPostDetail(post.id));
+    clickArea.className = isFbColor
+      ? `colored-post-box ${isHex ? '' : `bg-${rawTheme}`}`
+      : 'card-click-area';
+    if (isHex) {
+      clickArea.style.background = rawTheme;
+      clickArea.style.color = isLightHex(rawTheme) ? '#09090b' : '#ffffff';
+    }
     if (post.title) {
       const h = document.createElement('h2');
       h.className = 'card-title';
       h.textContent = post.title;
+      h.addEventListener('click', () => openPostDetail(post.id));
       clickArea.appendChild(h);
     }
     const p = document.createElement('p');
-    p.className = 'card-body';
-    p.textContent = post.body.length > 340 ? post.body.slice(0, 340) + '…' : post.body;
+    p.className = 'card-body clamped';
+    p.textContent = post.body;
+    p.addEventListener('click', () => openPostDetail(post.id));
     clickArea.appendChild(p);
+
+    // Only show "আরও পড়ুন / Read more" when the paragraph ACTUALLY overflows the 4-line clamp!
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'read-more-btn hidden';
+    moreBtn.textContent = lang === 'bn' ? 'আরও পড়ুন' : 'Read more';
+    moreBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const nowClamped = p.classList.toggle('clamped');
+      moreBtn.textContent = nowClamped
+        ? (lang === 'bn' ? 'আরও পড়ুন' : 'Read more')
+        : (lang === 'bn' ? 'সংক্ষিপ্ত করুন' : 'Show less');
+    });
+    clickArea.appendChild(moreBtn);
+    requestAnimationFrame(() => {
+      if (p.scrollHeight > p.clientHeight + 2) {
+        moreBtn.classList.remove('hidden');
+      }
+    });
     card.appendChild(clickArea);
 
     card.appendChild(buildReactionsBar(post));
@@ -739,7 +788,7 @@
     storyBtn.addEventListener('click', () => openStoryCardModal(post));
 
     const copyBtn = document.createElement('button');
-    copyBtn.type = 'button'; copyBtn.className = 'card-act-btn'; copyBtn.title = 'Copy link';
+    copyBtn.type = 'button'; copyBtn.className = 'card-act-btn icon-round'; copyBtn.title = 'Copy link';
     copyBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-link"></use></svg>`;
     copyBtn.addEventListener('click', () => {
       navigator.clipboard?.writeText(`${location.origin}/post/${encodeURIComponent(post.id)}`).catch(() => {});
@@ -747,7 +796,7 @@
     });
 
     const repBtn = document.createElement('button');
-    repBtn.type = 'button'; repBtn.className = 'card-act-btn'; repBtn.title = 'Report';
+    repBtn.type = 'button'; repBtn.className = 'card-act-btn icon-round'; repBtn.title = 'Report';
     repBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-flag"></use></svg>`;
     repBtn.addEventListener('click', async () => {
       try { await fetch(`/api/posts/${encodeURIComponent(post.id)}/report`, { method: 'POST' }); showToast(t('reported')); } catch {}
@@ -839,8 +888,12 @@
     activeDetailPost = post;
     const isHex = typeof post.theme === 'string' && /^#[0-9a-f]{6}$/i.test(post.theme);
     if (el.detailCatBadge) {
-      el.detailCatBadge.className = `cat-badge cat-${post.category || 'secret'}`;
-      el.detailCatBadge.textContent = (CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) || post.category;
+      const hasCat = Boolean(post.category && CAT_LABELS[lang] && CAT_LABELS[lang][post.category]);
+      el.detailCatBadge.classList.toggle('hidden', !hasCat);
+      if (hasCat) {
+        el.detailCatBadge.className = `cat-badge cat-${post.category}`;
+        el.detailCatBadge.textContent = CAT_LABELS[lang][post.category];
+      }
     }
     if (el.detailStoryCard) {
       el.detailStoryCard.className = `detail-story-surface ${isHex ? 'theme-paper' : `theme-${post.theme || 'paper'}`}`;
@@ -910,10 +963,17 @@
   // STORY CARD STUDIO — 3 STYLES (9:16, 1:1, 4:5 Poster) + 6 THEMES
   // ============================================================
   const STORY_PALETTES = {
-    paper: { bg1: '#f8f7f3', bg2: '#eae6dc', card: '#ffffff', ink: '#18181b', muted: '#64748b', accent: '#0f766e', pillBg: '#e6f4f1' },
-    warm:  { bg1: '#fdf4e3', bg2: '#f5dfc0', card: '#fffdf9', ink: '#2b2118', muted: '#7c5d43', accent: '#b45309', pillBg: '#fef3c7' },
-    mint:  { bg1: '#e6f6f1', bg2: '#c5e8de', card: '#ffffff', ink: '#132c27', muted: '#3b6e64', accent: '#0f766e', pillBg: '#d8f3ec' },
-    rose:  { bg1: '#fcebef', bg2: '#f6d2dc', card: '#ffffff', ink: '#361922', muted: '#8a4c60', accent: '#be185d', pillBg: '#fce7f3' },
+    none:    { bg1: '#f8f7f3', bg2: '#eae6dc', card: '#ffffff', ink: '#18181b', muted: '#64748b', accent: '#059669', pillBg: '#d1fae5' },
+    paper:   { bg1: '#f8f7f3', bg2: '#eae6dc', card: '#ffffff', ink: '#18181b', muted: '#64748b', accent: '#059669', pillBg: '#d1fae5' },
+    emerald: { bg1: '#065f46', bg2: '#059669', card: '#ffffff', ink: '#111827', muted: '#4b5563', accent: '#059669', pillBg: '#d1fae5', footerInk: '#ffffff', footerMuted: 'rgba(255,255,255,0.85)', isDarkBg: true },
+    ocean:   { bg1: '#0f766e', bg2: '#0284c7', card: '#ffffff', ink: '#111827', muted: '#4b5563', accent: '#0284c7', pillBg: '#e0f2fe', footerInk: '#ffffff', footerMuted: 'rgba(255,255,255,0.85)', isDarkBg: true },
+    indigo:  { bg1: '#312e81', bg2: '#4f46e5', card: '#ffffff', ink: '#111827', muted: '#4b5563', accent: '#4f46e5', pillBg: '#e0e7ff', footerInk: '#ffffff', footerMuted: 'rgba(255,255,255,0.85)', isDarkBg: true },
+    crimson: { bg1: '#9f1239', bg2: '#e11d48', card: '#ffffff', ink: '#111827', muted: '#4b5563', accent: '#e11d48', pillBg: '#ffe4e6', footerInk: '#ffffff', footerMuted: 'rgba(255,255,255,0.85)', isDarkBg: true },
+    amber:   { bg1: '#b45309', bg2: '#f59e0b', card: '#ffffff', ink: '#111827', muted: '#4b5563', accent: '#b45309', pillBg: '#fef3c7', footerInk: '#ffffff', footerMuted: 'rgba(255,255,255,0.88)', isDarkBg: true },
+    slate:   { bg1: '#18181b', bg2: '#27272a', card: '#141418', ink: '#f8fafc', muted: '#a1a1aa', accent: '#10b981', pillBg: 'rgba(16,185,129,0.16)', footerInk: '#ffffff', footerMuted: 'rgba(255,255,255,0.75)', isDarkBg: true },
+    warm:    { bg1: '#fdf4e3', bg2: '#f5dfc0', card: '#fffdf9', ink: '#2b2118', muted: '#7c5d43', accent: '#b45309', pillBg: '#fef3c7' },
+    mint:    { bg1: '#e6f6f1', bg2: '#c5e8de', card: '#ffffff', ink: '#132c27', muted: '#3b6e64', accent: '#0f766e', pillBg: '#d8f3ec' },
+    rose:    { bg1: '#fcebef', bg2: '#f6d2dc', card: '#ffffff', ink: '#361922', muted: '#8a4c60', accent: '#be185d', pillBg: '#fce7f3' },
     sky:   { bg1: '#e8f1ff', bg2: '#c8ddfe', card: '#ffffff', ink: '#172554', muted: '#475f96', accent: '#1d4ed8', pillBg: '#dbeafe' },
     night: { bg1: '#0f141e', bg2: '#1d2738', card: '#161e2c', ink: '#f8fafc', muted: '#94a3b8', accent: '#2dd4bf', pillBg: 'rgba(45,212,191,0.16)' }
   };
@@ -1025,7 +1085,7 @@
     const ctx = canvas.getContext('2d');
     const { W, H } = dims;
     const pal = getStoryPalette(storyTheme);
-    const catText = (CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) || post.category;
+    const catText = (post.category && CAT_LABELS[lang] && CAT_LABELS[lang][post.category]) || '';
 
     const grad = ctx.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, pal.bg1);
@@ -1039,13 +1099,15 @@
       ctx.fillRect(0, 0, W, 22);
       ctx.fillRect(0, H - 144, W, 144);
 
-      // Top category tag
-      ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
-      const pw = ctx.measureText(catText).width + 56;
-      drawRoundedRect(ctx, 84, 84, pw, 58, 29);
-      ctx.fillStyle = pal.pillBg; ctx.fill();
-      ctx.fillStyle = pal.accent; ctx.textBaseline = 'middle';
-      ctx.fillText(catText, 112, 114);
+      // Top category tag (only if post has a category)
+      if (catText) {
+        ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+        const pw = ctx.measureText(catText).width + 56;
+        drawRoundedRect(ctx, 84, 84, pw, 58, 29);
+        ctx.fillStyle = pal.pillBg; ctx.fill();
+        ctx.fillStyle = pal.accent; ctx.textBaseline = 'middle';
+        ctx.fillText(catText, 112, 114);
+      }
 
       // Left vertical accent bar
       ctx.fillStyle = pal.accent;
@@ -1098,13 +1160,15 @@
     ctx.fill();
     ctx.restore();
 
-    // Category pill + Two Strangers+ brand logo top-right of card
-    ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
-    const pillW = ctx.measureText(catText).width + 58;
-    drawRoundedRect(ctx, cardX + 56, cardY + 52, pillW, 56, 28);
-    ctx.fillStyle = pal.pillBg; ctx.fill();
-    ctx.fillStyle = pal.accent; ctx.textBaseline = 'middle';
-    ctx.fillText(catText, cardX + 85, cardY + 80);
+    // Category pill (if any) + Two Strangers+ brand logo top-right of card
+    if (catText) {
+      ctx.font = '700 32px "Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+      const pillW = ctx.measureText(catText).width + 58;
+      drawRoundedRect(ctx, cardX + 56, cardY + 52, pillW, 56, 28);
+      ctx.fillStyle = pal.pillBg; ctx.fill();
+      ctx.fillStyle = pal.accent; ctx.textBaseline = 'middle';
+      ctx.fillText(catText, cardX + 85, cardY + 80);
+    }
 
     drawBrandLogo(ctx, cardX + cardW - 56 - 62, cardY + 48, 62);
 
@@ -2197,7 +2261,44 @@
   }
   if (el.loadMoreBtn) el.loadMoreBtn.addEventListener('click', () => { currentPage += 1; fetchPosts(false); });
 
-  const openWrite = () => { if (el.writeErrorMsg) el.writeErrorMsg.classList.add('hidden'); showModal(el.writeModal); if (el.postBodyInput) el.postBodyInput.focus(); };
+  function syncWriteAuthorLock() {
+    if (!el.postAuthorInput) return;
+    if (currentUser && authToken) {
+      el.postAuthorInput.value = currentUser.displayName || currentUser.username;
+      el.postAuthorInput.readOnly = true;
+      el.postAuthorInput.style.opacity = '0.75';
+      if (el.postAuthorHint) el.postAuthorHint.classList.remove('hidden');
+    } else {
+      el.postAuthorInput.readOnly = false;
+      el.postAuthorInput.style.opacity = '';
+      if (el.postAuthorHint) el.postAuthorHint.classList.add('hidden');
+    }
+  }
+
+  function applyWriteComposerTheme(themeVal) {
+    selectedWriteTheme = themeVal || 'none';
+    if (!el.postBodyInput) return;
+    el.postBodyInput.style.background = '';
+    el.postBodyInput.style.color = '';
+    if (selectedWriteTheme === 'none' || selectedWriteTheme === 'paper') {
+      el.postBodyInput.className = 'textarea-input';
+    } else if (FB_COLOR_THEMES.has(selectedWriteTheme)) {
+      el.postBodyInput.className = `textarea-input bg-${selectedWriteTheme}`;
+    } else if (/^#[0-9a-f]{6}$/i.test(selectedWriteTheme)) {
+      el.postBodyInput.className = 'textarea-input bg-custom';
+      el.postBodyInput.style.background = selectedWriteTheme;
+      el.postBodyInput.style.color = isLightHex(selectedWriteTheme) ? '#09090b' : '#ffffff';
+    } else {
+      el.postBodyInput.className = 'textarea-input';
+    }
+  }
+
+  const openWrite = () => {
+    if (el.writeErrorMsg) el.writeErrorMsg.classList.add('hidden');
+    syncWriteAuthorLock();
+    showModal(el.writeModal);
+    if (el.postBodyInput) el.postBodyInput.focus();
+  };
   const closeWrite = () => { hideModal(el.writeModal); };
   [el.heroWriteBtn, el.emptyWriteBtn, el.mnavWriteBtn].forEach((b) => { if (b) b.addEventListener('click', openWrite); });
   if (el.closeWriteModalBtn) el.closeWriteModalBtn.addEventListener('click', closeWrite);
@@ -2205,7 +2306,7 @@
   if (el.writeCatPicker) {
     el.writeCatPicker.querySelectorAll('.pick-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
-        selectedWriteCat = btn.getAttribute('data-val') || 'secret';
+        selectedWriteCat = btn.getAttribute('data-val') || 'none';
         el.writeCatPicker.querySelectorAll('.pick-chip').forEach((b) => b.classList.toggle('active', b === btn));
       });
     });
@@ -2213,25 +2314,21 @@
   if (el.writeThemePicker) {
     el.writeThemePicker.querySelectorAll('.swatch[data-theme-val]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        selectedWriteTheme = btn.getAttribute('data-theme-val') || 'paper';
+        const val = btn.getAttribute('data-theme-val') || 'none';
         el.writeThemePicker.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('active', b === btn));
-        if (el.postBodyInput) {
-          el.postBodyInput.style.borderTop = '';
-          el.postBodyInput.className = `textarea-input theme-${selectedWriteTheme}`;
-        }
+        applyWriteComposerTheme(val);
       });
     });
   }
   if (el.writeCustomColor) {
     el.writeCustomColor.addEventListener('input', () => {
-      selectedWriteTheme = el.writeCustomColor.value;
       if (el.writeThemePicker) el.writeThemePicker.querySelectorAll('.swatch[data-theme-val]').forEach((b) => b.classList.remove('active'));
       if (el.writeCustomSwatch) el.writeCustomSwatch.classList.add('active');
-      if (el.postBodyInput) {
-        el.postBodyInput.className = 'textarea-input theme-paper';
-        el.postBodyInput.style.borderTop = `4px solid ${selectedWriteTheme}`;
-      }
+      applyWriteComposerTheme(el.writeCustomColor.value);
     });
+  }
+  if (el.postTitleInput && el.titleCountText) {
+    el.postTitleInput.addEventListener('input', () => { el.titleCountText.textContent = `${el.postTitleInput.value.length} / 65`; });
   }
   if (el.postBodyInput && el.charCountText) {
     el.postBodyInput.addEventListener('input', () => { el.charCountText.textContent = `${el.postBodyInput.value.length} / 1200`; });
@@ -2258,14 +2355,15 @@
         }
         el.writeForm.reset();
         playUiSound('reply');
-        selectedWriteTheme = 'paper';
-        if (el.postBodyInput) {
-          el.postBodyInput.className = 'textarea-input theme-paper';
-          el.postBodyInput.style.borderTop = '';
+        selectedWriteCat = 'none';
+        if (el.writeCatPicker) {
+          el.writeCatPicker.querySelectorAll('.pick-chip').forEach((b) => b.classList.toggle('active', b.getAttribute('data-val') === 'none'));
         }
+        applyWriteComposerTheme('none');
         if (el.writeThemePicker) {
-          el.writeThemePicker.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('active', b.getAttribute('data-theme-val') === 'paper'));
+          el.writeThemePicker.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('active', b.getAttribute('data-theme-val') === 'none'));
         }
+        if (el.titleCountText) el.titleCountText.textContent = '0 / 65';
         if (el.charCountText) el.charCountText.textContent = '0 / 1200';
         closeWrite();
         if (data.pending) {
