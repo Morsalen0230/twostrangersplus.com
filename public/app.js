@@ -641,6 +641,7 @@
       const count = (post.reactions && post.reactions[d.key]) || 0;
       btn.type = 'button';
       btn.className = `react-btn react-${d.key}${isActive ? ' reacted' : ''}`;
+      btn.dataset.reactType = d.key;
       btn.title = d.label;
       btn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#${d.icon}"></use></svg><span class="react-lbl">${d.label}</span><strong>${count}</strong>`;
       btn.addEventListener('click', async (ev) => {
@@ -686,6 +687,7 @@
     const isHex = /^#[0-9a-f]{6}$/i.test(rawTheme);
     const isFbColor = FB_COLOR_THEMES.has(rawTheme) || isHex;
     card.className = 'post-card';
+    card.dataset.postId = post.id;
     const top = document.createElement('div');
     top.className = 'card-top';
 
@@ -783,8 +785,8 @@
     const left = document.createElement('div');
     left.className = 'card-foot-left';
     const cmtBtn = document.createElement('button');
-    cmtBtn.type = 'button'; cmtBtn.className = 'card-act-btn';
-    cmtBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-comment"></use></svg><span>${t('commentsLabel')} (${post.commentCount || 0})</span>`;
+    cmtBtn.type = 'button'; cmtBtn.className = 'card-act-btn'; cmtBtn.dataset.cmtCount = '1';
+    cmtBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-comment"></use></svg><span class="cmt-lbl">${t('commentsLabel')} (${post.commentCount || 0})</span>`;
     cmtBtn.addEventListener('click', () => openPostDetail(post.id));
     left.appendChild(cmtBtn);
 
@@ -1879,6 +1881,89 @@
       const fmt = d.onlineMembers.toLocaleString();
       if (el.chatOnlineMembers) el.chatOnlineMembers.textContent = fmt;
       if (el.chatLobbyOnline) el.chatLobbyOnline.textContent = fmt;
+    }
+  });
+
+  // Real-time live Wall post injection (silent, zero popup pill, Facebook/Threads feel)
+  socket.on('new_post', (post) => {
+    if (!post || !post.id || !el.feedGrid) return;
+    if (loadedPosts.some((x) => x.id === post.id)) return;
+    const catOk = activeTab === 'advice'
+      ? post.category === 'advice'
+      : (activeCat === 'all' || activeCat === post.category);
+    if (searchQuery || !catOk) return;
+
+    loadedPosts.unshift(post);
+    if (activeTab === 'latest' && activeCat === 'all') {
+      try { localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(loadedPosts.slice(0, 12))); } catch {}
+    }
+    if (el.emptyState) el.emptyState.classList.add('hidden');
+
+    const card = createPostCard(post);
+    card.classList.add('live-in');
+
+    if (activeView !== 'wall' || window.scrollY < 160) {
+      el.feedGrid.insertBefore(card, el.feedGrid.firstChild);
+    } else {
+      // User is scrolled mid-feed: insert silently right below the post they are currently reading
+      const cards = el.feedGrid.querySelectorAll('.post-card');
+      let insertBeforeNode = null;
+      for (let i = 0; i < cards.length; i += 1) {
+        if (cards[i].getBoundingClientRect().top > 120) {
+          insertBeforeNode = cards[i];
+          break;
+        }
+      }
+      if (insertBeforeNode) el.feedGrid.insertBefore(card, insertBeforeNode);
+      else el.feedGrid.appendChild(card);
+    }
+  });
+
+  // Real-time live Reaction updates (in-place count update, zero scroll jump)
+  socket.on('post_reacted', (d = {}) => {
+    if (!d || !d.id || !d.reactions) return;
+    const item = loadedPosts.find((p) => p.id === d.id);
+    if (item) item.reactions = { ...d.reactions };
+    if (el.feedGrid) {
+      const card = el.feedGrid.querySelector(`.post-card[data-post-id="${CSS.escape(d.id)}"]`);
+      if (card) {
+        Object.keys(d.reactions).forEach((k) => {
+          const strong = card.querySelector(`.react-btn[data-react-type="${k}"] strong`);
+          if (strong) strong.textContent = String(d.reactions[k] || 0);
+        });
+      }
+    }
+    if (activeDetailPost && activeDetailPost.id === d.id) {
+      activeDetailPost.reactions = { ...d.reactions };
+      renderDetailReactions(activeDetailPost);
+    }
+  });
+
+  // Real-time live Comment & Reply updates (updates card count + open Advice modal live)
+  socket.on('post_commented', (d = {}) => {
+    if (!d || !d.postId || !d.comment) return;
+    const item = loadedPosts.find((p) => p.id === d.postId);
+    if (item) {
+      item.commentCount = Number(d.commentCount) || ((item.commentCount || 0) + 1);
+      if (Array.isArray(item.comments) && !item.comments.some((c) => c.id === d.comment.id)) {
+        item.comments.push(d.comment);
+      }
+    }
+    if (el.feedGrid) {
+      const card = el.feedGrid.querySelector(`.post-card[data-post-id="${CSS.escape(d.postId)}"]`);
+      const lbl = card && card.querySelector('[data-cmt-count="1"] .cmt-lbl');
+      if (lbl) lbl.textContent = `${t('commentsLabel')} (${d.commentCount || 0})`;
+    }
+    if (activeDetailPost && activeDetailPost.id === d.postId) {
+      if (!Array.isArray(activeDetailPost.comments)) activeDetailPost.comments = [];
+      if (!activeDetailPost.comments.some((c) => c.id === d.comment.id)) {
+        activeDetailPost.comments.push(d.comment);
+        activeDetailPost.commentCount = Number(d.commentCount) || activeDetailPost.comments.length;
+        const bodyEl = el.detailModal ? el.detailModal.querySelector('.modal-body') : null;
+        const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
+        renderDetailModal(activeDetailPost, false);
+        if (bodyEl) bodyEl.scrollTop = prevScroll;
+      }
     }
   });
   socket.on('auth_required', () => {

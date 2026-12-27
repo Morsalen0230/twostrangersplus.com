@@ -882,12 +882,17 @@ function checkRateLimit(bucketKey, maxHits, windowMs) {
 const BLOCKED_TEXT_RE = /\b(csam|child\s*porn|rape\s*you|kill\s*yourself|kys)\b/i;
 const AUTO_HOLD_LATIN_RE = /\b(bal|baal|baler|baaler|balta|baler\s*jinis|sauwa|shauwa|sauwar|sauawr|shauwar|shauawr|sawa|shawa|sawar|shawar|sawaa|shauya|sauya|mang|maang|manger|magi|maagi|magir|khanki|khankir|kanki|cuda|cudi|coda|codi|cud|cudai|cudbo|cudacudi|codacodi|chuda|chudi|choda|chodo|chud|chudai|chudbo|chudachudi|chodachodi|madarcod|madarchod|madarchud|madarcud|banchod|bainchod|bainchud|baincud|bokachoda|bokachuda|bokacoda|voda|vodar|boda|bodar|bhoda|gud|guder|dhon|dhoner|nunu|bara|barar|kuttar|haramjada|randi|rendi|besha|beshya|nangta|nengta|lengta|dudh|dudher|choti|sex|sexy|sexx|sexchat|sext|sexting|nude|nudes|naked|horny|erotic|erotica|porn|porno|xxx|boob|boobs|tits|titty|nipple|nipples|dick|cock|pussy|vagina|penis|clit|anal|oral|blowjob|handjob|titjob|cum|cumming|orgasm|masturbat\w*|fap|fapping|fuck|fucked|fucking|fucker|bitch|slut|whore|asshole|condom|fwb|hookup|threesome|bdsm|fetish|milf|hentai|onlyfans|camgirl|panty|panties|lingerie|dirty\s*talk|suck\s*me|lick\s*me)\b/i;
 const AUTO_HOLD_BANGLA_RE = /(?:^|[\s.,!?;:()'"“”‘’\-—/|])(বাল|বালের|বালটা|সাওয়া|শাওয়া|সাওয়ার|শাওয়ার|মাং|মাঙ|মাগি|মাগী|মাগির|মাগীর|খানকি|খানকী|খানকির|খানকীর|চুদা|চুদি|চোদা|চোদি|চুদতে|চুদবো|চুদাচুদি|চোদাচুদি|মাদারচোদ|বাইনচোদ|বোকাচোদা|ধন|ধনের|নুনু|গুদ|গুদের|ভোদা|ভোদার|বাঁড়া|বাড়া|বাড়ার|রান্ডি|রেন্ডি|বেশ্যা|পতিতা|নটি|ন্যাংটা|লেংটা|উলঙ্গ|সেক্স|সেক্সি|সেক্সচ্যাট|নগ্ন|হর্নি|পর্ন|পর্ণ|চটি|কন্ডম|যৌন|যৌনতা|সঙ্গম|হস্তমৈথুন|বীর্য|লিঙ্গ|যোনি|স্তন|কামুক|উত্তেজক|দুধ\s*টিপা|শারীরিক\s*সম্পর্ক)(?=$|[\s.,!?;:()'"“”‘’\-—/|])/;
+const AUTO_HOLD_OBFUSCATED_RE = /\b(s[*._@$3!]{1,3}x|f[*._@$u!]{1,3}c?k|p[*._@$0o!]{1,2}rn|n[*._@$u!]{1,2}des?|b[*._@$0o!]{1,3}bs?|c[*._@$u!]{1,2}d[ai]|m[*._@$a!]{1,2}gi)\b/i;
+const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|free\s*mind|open\s*mind(?:ed)?|dirty\s*(?:chat|talk|fun)|adult\s*(?:chat|fun)|hot\s*(?:girl|boy|chat|call)|video\s*call|vc\s*kor|room\s*date|real\s*meet|night\s*fun|paid\s*(?:fun|service|vc)|sugar\s*(?:daddy|baby|mommy)|need\s+(?:a\s+)?(?:18\+?\s*)?gir[ls]{1,3}|looking\s+for\s+(?:a\s+)?(?:18\+?\s*)?gir[ls]{1,3}|telegram|whatsapp|snapchat|imo\s*id|inbox\s*(?:me|koro)|dm\s*(?:me|koro))/i;
 const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
 const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
 
 function needsManualReview(text) {
   const s = String(text || '');
-  return AUTO_HOLD_LATIN_RE.test(s) || AUTO_HOLD_BANGLA_RE.test(s);
+  return AUTO_HOLD_LATIN_RE.test(s)
+    || AUTO_HOLD_BANGLA_RE.test(s)
+    || AUTO_HOLD_OBFUSCATED_RE.test(s)
+    || AUTO_HOLD_SOLICIT_RE.test(s);
 }
 
 function validateContent(text) {
@@ -1176,6 +1181,10 @@ app.post('/api/posts', (req, res) => {
   posts.unshift(newPost);
   if (posts.length > MAX_POSTS) posts.length = MAX_POSTS;
   savePostsToDisk(false);
+  const pubPost = toPublicPost(newPost, false);
+  if (status === 'approved') {
+    io.emit('new_post', pubPost);
+  }
   return res.status(201).json({ ok: true, pending: status === 'pending', post: toPublicPost(newPost, true) });
 });
 
@@ -1195,6 +1204,7 @@ app.post('/api/posts/:id/react', (req, res) => {
   if (!post.reactions) post.reactions = { heart: 0, hug: 0, insight: 0, wow: 0 };
   post.reactions[type] = Math.max(0, (Number(post.reactions[type]) || 0) + delta);
   postsDirty = true;
+  io.emit('post_reacted', { id: post.id, reactions: post.reactions });
   return res.json({ ok: true, reactions: post.reactions });
 });
 
@@ -1248,16 +1258,18 @@ app.post('/api/posts/:id/comments', (req, res) => {
   };
   post.comments.push(comment);
   savePostsToDisk(false);
+  const publicComment = {
+    id: comment.id,
+    parentId: comment.parentId,
+    replyTo: comment.replyTo,
+    body: comment.body,
+    authorTag: comment.authorTag,
+    createdAt: comment.createdAt
+  };
+  io.emit('post_commented', { postId: post.id, comment: publicComment, commentCount: post.comments.length });
   return res.status(201).json({
     ok: true,
-    comment: {
-      id: comment.id,
-      parentId: comment.parentId,
-      replyTo: comment.replyTo,
-      body: comment.body,
-      authorTag: comment.authorTag,
-      createdAt: comment.createdAt
-    },
+    comment: publicComment,
     commentCount: post.comments.length
   });
 });
@@ -1319,6 +1331,15 @@ app.get('/api/admin/stats', (req, res) => {
   const chattingUsers = activeRooms * 2;
   const waitingInQueue = chatQueue.length;
 
+  let todayRegistrations = 0;
+  for (const u of usersByUsername.values()) {
+    if ((u.createdAt || 0) >= todayTs) todayRegistrations += 1;
+  }
+  let onlineRegisteredUsers = 0;
+  for (const sid of onlineByUser.values()) {
+    if (io.sockets.sockets.has(sid)) onlineRegisteredUsers += 1;
+  }
+
   return res.json({
     ok: true,
     liveOnline: realOnline,
@@ -1329,6 +1350,8 @@ app.get('/api/admin/stats', (req, res) => {
     todayVisits: visitStats.todayVisits,
     totalVisits: visitStats.totalVisits,
     registeredUsers: usersByUsername.size,
+    todayRegistrations,
+    onlineRegisteredUsers,
     totalPosts: posts.length,
     todayPosts,
     totalComments,
@@ -1371,11 +1394,39 @@ app.post('/api/admin/posts/:id/approve', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   const post = posts.find((p) => p.id === req.params.id);
   if (!post) return res.status(404).json({ error: 'Not found' });
-  if (post.status === 'pending') post.createdAt = Date.now();
+  const wasPending = post.status === 'pending';
+  if (wasPending) post.createdAt = Date.now();
   post.status = 'approved';
   post.hidden = false;
   savePostsToDisk(false);
+  if (wasPending) {
+    io.emit('new_post', toPublicPost(post, false));
+  }
   return res.json({ ok: true, status: 'approved' });
+});
+
+app.get('/api/admin/users', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const q = String(req.query.q || '').trim().toLowerCase();
+  let list = Array.from(usersByUsername.values()).map((u) => {
+    const sid = onlineByUser.get(u.username.toLowerCase());
+    return {
+      username: u.username,
+      displayName: u.displayName || u.username,
+      email: u.email || '',
+      city: u.city || '',
+      birthYear: u.birthYear || null,
+      avatar: normalizeAvatar(u.avatar, u.username),
+      friendsCount: Array.isArray(u.friends) ? u.friends.length : 0,
+      online: Boolean(sid && io.sockets.sockets.has(sid)),
+      createdAt: u.createdAt || 0
+    };
+  });
+  if (q) {
+    list = list.filter((u) => `${u.username} ${u.displayName} ${u.email} ${u.city}`.toLowerCase().includes(q));
+  }
+  list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return res.json({ ok: true, total: list.length, users: list.slice(0, 150) });
 });
 
 app.post('/api/admin/settings/approval', (req, res) => {

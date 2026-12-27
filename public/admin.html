@@ -11,7 +11,8 @@
     .adm-shell { max-width: 980px; margin: 24px auto; padding: 0 16px 48px; }
     .adm-card { background: var(--card); border: 1px solid var(--border-strong); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
     .adm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
-    .adm-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .adm-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .adm-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .adm-stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
     .adm-stat.live-card { border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.05); }
     .adm-stat span { display: block; font-size: 0.71rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 2px; }
@@ -99,12 +100,17 @@
         <div class="adm-stat">
           <span>মোট ভিজিট (All-Time)</span>
           <strong id="stTotalVisits">0</strong>
-          <small id="stRegUsers">0 accounts</small>
+          <small>Total sessions</small>
+        </div>
+        <div class="adm-stat live-card" style="cursor:pointer;" id="cardRegUsers">
+          <span>রেজিস্টার্ড একাউন্ট</span>
+          <strong id="stRegUsersBig" style="color:#a78bfa;">0</strong>
+          <small id="stRegMeta">আজ: 0 · অনলাইন: 0</small>
         </div>
       </div>
 
       <div class="adm-sec-lbl">Confession Wall &amp; Moderation</div>
-      <div class="adm-grid" style="margin-bottom:16px;">
+      <div class="adm-grid adm-grid-5" style="margin-bottom:16px;">
         <div class="adm-stat"><span>Pending Approval</span><strong id="stPending" style="color:#fbbf24;">0</strong></div>
         <div class="adm-stat"><span>Total Posts</span><strong id="stPosts">0</strong></div>
         <div class="adm-stat"><span>Today's Posts</span><strong id="stToday">0</strong></div>
@@ -126,6 +132,7 @@
         <button type="button" class="adm-btn" data-filter="reported">Reported</button>
         <button type="button" class="adm-btn" data-filter="pinned">Pinned</button>
         <button type="button" class="adm-btn" data-filter="hidden">Hidden</button>
+        <button type="button" class="adm-btn" data-filter="users" id="tabUsersBtn">Users (0)</button>
         <button type="button" class="adm-btn" data-filter="bans">Banned IPs</button>
         <input type="search" id="admSearch" class="text-input sm" style="max-width:220px;margin-left:auto;" placeholder="Search posts..." />
       </div>
@@ -160,7 +167,9 @@
         $('stTodayUnique').textContent = st.todayUniqueVisitors || 0;
         $('stTodayVisits').textContent = `${st.todayVisits || 0} visits today`;
         $('stTotalVisits').textContent = st.totalVisits || 0;
-        $('stRegUsers').textContent = `${st.registeredUsers || 0} accounts`;
+        $('stRegUsersBig').textContent = st.registeredUsers || 0;
+        $('stRegMeta').textContent = `আজ: ${st.todayRegistrations || 0} · অনলাইন: ${st.onlineRegisteredUsers || 0}`;
+        $('tabUsersBtn').textContent = `Users (${st.registeredUsers || 0})`;
         $('stPending').textContent = st.pendingCount || 0;
         $('tabPendingBtn').textContent = `Pending (${st.pendingCount || 0})`;
         $('stPosts').textContent = st.totalPosts;
@@ -202,6 +211,34 @@
 
           const list = $('postsList');
           list.innerHTML = '';
+
+          if (filter === 'users') {
+            const uData = await api(`/api/admin/users?q=${encodeURIComponent($('admSearch').value.trim())}`);
+            const users = uData.users || [];
+            if (!users.length) {
+              list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">No registered users yet.</div>';
+              return;
+            }
+            users.forEach((u) => {
+              const row = document.createElement('div');
+              row.className = 'adm-row';
+              const joined = u.createdAt ? new Date(u.createdAt).toLocaleString() : '—';
+              row.innerHTML = `
+                <div class="adm-row-top">
+                  <span>
+                    <span class="adm-badge ${u.online ? 'approved' : 'pending'}">${u.online ? 'Online' : 'Offline'}</span>
+                    <strong>${esc(u.displayName)}</strong> (@${esc(u.username)})
+                    ${u.city ? `· ${esc(u.city)}` : ''}
+                    ${u.birthYear ? `· Born ${esc(u.birthYear)}` : ''}
+                    · Friends: <strong>${u.friendsCount}</strong>
+                  </span>
+                  <span>Joined: ${esc(joined)}</span>
+                </div>
+                ${u.email ? `<div style="font-size:0.78rem;color:var(--muted);">Email: ${esc(u.email)}</div>` : ''}`;
+              list.appendChild(row);
+            });
+            return;
+          }
 
           if (filter === 'bans') {
             const bData = await api('/api/admin/bans');
@@ -289,6 +326,11 @@
         loadAll();
       });
       $('refreshBtn').addEventListener('click', loadAll);
+      $('cardRegUsers').addEventListener('click', () => {
+        filter = 'users';
+        document.querySelectorAll('[data-filter]').forEach((x) => x.classList.toggle('accent', x.getAttribute('data-filter') === 'users'));
+        loadAll();
+      });
       $('lockBtn').addEventListener('click', () => { sessionStorage.removeItem('mk_admin_pin'); location.reload(); });
       $('openChangePinBtn').addEventListener('click', () => {
         $('changePinForm').classList.toggle('hidden');

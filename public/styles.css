@@ -459,6 +459,7 @@ a:hover { text-decoration: underline; }
   display: flex;
   flex-direction: column;
 }
+.post-card.live-in { animation: sheetUp 0.26s ease-out; }
 
 .post-card {
   position: relative;
