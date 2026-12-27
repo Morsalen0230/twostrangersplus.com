@@ -466,7 +466,7 @@ function createSeedPosts() {
       title: '৩ বছর পরও তার কথা মনে পড়ে',
       body: 'সবাই ভাবে আমি মুভ অন করে ফেলেছি, হাসিখুশি থাকি। কিন্তু রাত ২টায় যখন চারপাশ শান্ত হয়ে যায়, তখনো পুরনো চ্যাটগুলোর কথা মনে পড়ে। কাউকে বলতে পারি না কারণ বন্ধুরা হাসাহাসি করে। সত্যিই কি প্রথম ভালোবাসা কখনো ভোলা যায়?',
       authorTag: 'নামহীন · ঢাকা, ২৩',
-      pinned: true,
+      pinned: false,
       reactions: { heart: 242, hug: 148, insight: 39, wow: 15 },
       comments: [
         {
@@ -833,6 +833,14 @@ if (appSettings.seedVersion < CURRENT_SEED_VERSION) {
   postsDirty = true;
 }
 
+// Ensure legacy seeded demo posts are never stuck pinned above real user posts
+for (const p of posts) {
+  if (p && /^mk10\d{2}$/.test(String(p.id || '')) && p.pinned) {
+    p.pinned = false;
+    postsDirty = true;
+  }
+}
+
 function savePostsToDisk(sync = false) {
   postsDirty = false;
   const payload = JSON.stringify(posts.slice(0, MAX_POSTS));
@@ -1140,6 +1148,129 @@ app.use(express.static(path.join(__dirname, 'public'), {
 // ============================================================
 // PUBLIC CONFESSION WALL REST API
 // ============================================================
+function isDemoPost(p) {
+  return Boolean(p && /^mk10\d{2}$/.test(String(p.id || '')));
+}
+
+function postEngagement(p) {
+  const r = p.reactions || {};
+  const totalReacts = (Number(r.heart) || 0) + (Number(r.hug) || 0) + (Number(r.insight) || 0) + (Number(r.wow) || 0);
+  const cmtCount = Array.isArray(p.comments) ? p.comments.length : 0;
+  return totalReacts * 3 + cmtCount * 5;
+}
+
+function seedHash(seed, id, salt = 0) {
+  let h = (seed ^ Math.imul(salt + 1, 2654435761)) | 0;
+  const s = String(id || '');
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul(h ^ s.charCodeAt(i), 2246822519);
+  }
+  h = Math.imul(h ^ (h >>> 15), 3266489917);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function buildMixedTrendingFeed(list, feedSeed, seenSet) {
+  const seed = feedSeed || 133791;
+  const nowTs = Date.now();
+  const adminPinnedReal = list
+    .filter((p) => !isDemoPost(p) && Boolean(p.pinned))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const realPosts = list.filter((p) => !isDemoPost(p) && !p.pinned);
+  const demoPosts = list.filter((p) => isDemoPost(p));
+
+  const realByRecency = [...realPosts].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const recencyRank = new Map();
+  realByRecency.forEach((p, idx) => recencyRank.set(p.id, idx));
+
+  const freshReal = [...realPosts].sort((a, b) => {
+    const scoreOf = (p) => {
+      const r = recencyRank.get(p.id) || 0;
+      const isSeen = seenSet.has(p.id);
+      const isBrandNew = (nowTs - (p.createdAt || 0)) < 10 * 60 * 1000;
+      if (isBrandNew && !isSeen) return 100000 - r;
+      return Math.max(0, 500 - r * 14) + seedHash(seed, p.id, 1) * 95 - (isSeen ? 280 : 0);
+    };
+    return scoreOf(b) - scoreOf(a);
+  });
+
+  const topReal = [...realPosts].sort((a, b) => {
+    const scoreOf = (p) => {
+      const eng = postEngagement(p);
+      const isSeen = seenSet.has(p.id);
+      return Math.min(eng, 150) * 2.2 + seedHash(seed, p.id, 2) * 65 - (isSeen ? 180 : 0);
+    };
+    return scoreOf(b) - scoreOf(a);
+  });
+
+  const oldReal = [...realPosts].sort((a, b) => {
+    const scoreOf = (p) => {
+      const r = recencyRank.get(p.id) || 0;
+      const isSeen = seenSet.has(p.id);
+      const bodyLen = Math.min(String(p.body || '').trim().length, 260);
+      const eng = Math.min(postEngagement(p), 80);
+      return (r >= 4 ? 140 : 0) + bodyLen * 0.25 + eng * 1.1 + seedHash(seed, p.id, 3) * 120 - (isSeen ? 220 : 0);
+    };
+    return scoreOf(b) - scoreOf(a);
+  });
+
+  const maxDemoEng = Math.max(1, ...demoPosts.map((p) => postEngagement(p)));
+  const topDemo = [...demoPosts].sort((a, b) => {
+    const scoreOf = (p) => {
+      const normEng = (postEngagement(p) / maxDemoEng) * 45;
+      const isSeen = seenSet.has(p.id);
+      return normEng + seedHash(seed, p.id, 4) * 115 - (isSeen ? 200 : 0);
+    };
+    return scoreOf(b) - scoreOf(a);
+  });
+
+  const buckets = { freshReal, topDemo, topReal, oldReal };
+  const cursors = { freshReal: 0, topDemo: 0, topReal: 0, oldReal: 0 };
+  const used = new Set();
+  const result = [];
+
+  for (const p of adminPinnedReal) {
+    if (!used.has(p.id)) {
+      used.add(p.id);
+      result.push(p);
+    }
+  }
+
+  const takeNext = (name) => {
+    const arr = buckets[name];
+    while (cursors[name] < arr.length) {
+      const cand = arr[cursors[name]++];
+      if (!used.has(cand.id)) {
+        used.add(cand.id);
+        return cand;
+      }
+    }
+    return null;
+  };
+
+  // Exact repeating mixed cycle:
+  // 1. Fresh New Real -> 2. Top Reaction Demo -> 3. Top Reaction Real -> 4. Fresh New Real
+  // -> 5. Quality Old Real -> 6. Top Reaction/Comment Real -> 7. Fresh New Real -> repeat!
+  const CYCLE = ['freshReal', 'topDemo', 'topReal', 'freshReal', 'oldReal', 'topReal', 'freshReal'];
+  const FALLBACK = ['freshReal', 'topReal', 'oldReal', 'topDemo'];
+  let slot = 0;
+
+  while (result.length < list.length) {
+    const preferred = CYCLE[slot % CYCLE.length];
+    slot++;
+    let picked = takeNext(preferred);
+    if (!picked) {
+      for (const fb of FALLBACK) {
+        picked = takeNext(fb);
+        if (picked) break;
+      }
+    }
+    if (!picked) break;
+    result.push(picked);
+  }
+
+  return result;
+}
+
 app.get('/api/posts', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   recordVisit(hashIp(getClientIp(req)));
@@ -1160,18 +1291,18 @@ app.get('/api/posts', (req, res) => {
     list = list.filter((p) => `${p.title || ''} ${p.body || ''} ${p.authorTag || ''}`.toLowerCase().includes(q));
   }
 
-  const sorted = [...list].sort((a, b) => {
-    if (tab === 'latest') return (b.createdAt || 0) - (a.createdAt || 0);
-    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-    const feedSeed = parseInt(req.query.seed, 10) || 0;
-    const jitter = (id) => {
-      if (!feedSeed) return 0;
-      let h = feedSeed;
-      for (let i = 0; i < id.length; i++) h = ((h << 5) - h + id.charCodeAt(i)) | 0;
-      return (Math.abs(h) % 45);
-    };
-    return (computeTrendingScore(b) + jitter(b.id)) - (computeTrendingScore(a) + jitter(a.id));
-  });
+  const feedSeed = parseInt(req.query.seed, 10) || 0;
+  const seenParam = String(req.query.seen || '').trim().slice(0, 400);
+  const seenSet = new Set(seenParam ? seenParam.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20) : []);
+
+  let sorted;
+  if (tab === 'latest') {
+    sorted = [...list].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } else if (q) {
+    sorted = [...list].sort((a, b) => computeTrendingScore(b) - computeTrendingScore(a));
+  } else {
+    sorted = buildMixedTrendingFeed(list, feedSeed, seenSet);
+  }
 
   const total = sorted.length;
   const start = (page - 1) * limit;

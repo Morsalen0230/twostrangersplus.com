@@ -880,8 +880,14 @@
     loadedPosts.forEach((p) => el.feedGrid.appendChild(createPostCard(p)));
   }
 
-  const FEED_CACHE_KEY = 'mk_feed_cache_v4';
+  const FEED_CACHE_KEY = 'mk_feed_cache_v5';
+  const SEEN_TOP_KEY = 'mk_seen_top_v1';
   const sessionFeedSeed = Math.floor(Math.random() * 900000) + 100000;
+  let prevSeenTopIds = [];
+  try {
+    const rawSeen = JSON.parse(localStorage.getItem(SEEN_TOP_KEY) || '[]');
+    if (Array.isArray(rawSeen)) prevSeenTopIds = rawSeen.slice(0, 12);
+  } catch {}
   let isFetchingPosts = false;
   let hasMorePosts = false;
 
@@ -897,7 +903,10 @@
       page: String(currentPage),
       limit: '12'
     });
-    if (activeTab === 'trending') params.set('seed', String(sessionFeedSeed));
+    if (activeTab === 'trending' || activeTab === 'advice') {
+      params.set('seed', String(sessionFeedSeed));
+      if (prevSeenTopIds.length) params.set('seen', prevSeenTopIds.join(','));
+    }
     try {
       const res = await fetch(`/api/posts?${params.toString()}`, { cache: 'no-store' });
       const data = await res.json();
@@ -909,8 +918,11 @@
         loadedPosts = [...loadedPosts, ...data.posts.filter((x) => !seen.has(x.id))];
       }
       hasMorePosts = Boolean(data.hasMore);
-      if (isDefaultFeed) {
-        try { localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(data.posts)); } catch {}
+      if (isDefaultFeed && Array.isArray(data.posts) && data.posts.length) {
+        try {
+          localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(data.posts));
+          localStorage.setItem(SEEN_TOP_KEY, JSON.stringify(data.posts.slice(0, 10).map((x) => x.id)));
+        } catch {}
       }
       renderFeed();
       if (el.loadMoreBtn) el.loadMoreBtn.classList.toggle('hidden', !hasMorePosts);
@@ -1265,7 +1277,7 @@
 
       // Top category tag (only if post has a category)
       if (catText) {
-        ctx.font = '700 32px "Hind Siliguri", "Inter", sans-serif';
+        ctx.font = '700 32px "BnDigits", "Hind Siliguri", "Inter", sans-serif';
         const pw = ctx.measureText(catText).width + 56;
         drawRoundedRect(ctx, 84, 84, pw, 58, 29);
         ctx.fillStyle = pal.pillBg; ctx.fill();
@@ -1283,20 +1295,20 @@
       const maxW = W - 210;
       if (post.title) {
         ctx.fillStyle = pal.ink;
-        ctx.font = '700 52px "Hind Siliguri", "Inter", sans-serif';
+        ctx.font = '700 52px "BnDigits", "Hind Siliguri", "Inter", sans-serif';
         for (const l of wrapLines(ctx, post.title, maxW, 2)) { ctx.fillText(l, 126, cy); cy += 68; }
         cy += 18;
       }
       ctx.fillStyle = pal.ink;
       const fs = post.body.length > 320 ? 38 : 44;
       const lh = Math.round(fs * 1.56);
-      ctx.font = `500 ${fs}px "Hind Siliguri", "Inter", sans-serif`;
+      ctx.font = `500 ${fs}px "BnDigits", "Hind Siliguri", "Inter", sans-serif`;
       const maxL = Math.max(4, Math.floor((H - 270 - cy) / lh));
       for (const l of wrapLines(ctx, post.body, maxW, maxL)) { ctx.fillText(l, 126, cy); cy += lh; }
 
       if (sigName) {
         ctx.fillStyle = pal.muted;
-        ctx.font = '700 32px "Hind Siliguri", "Inter", sans-serif';
+        ctx.font = '700 32px "BnDigits", "Hind Siliguri", "Inter", sans-serif';
         ctx.fillText(`— ${sigName}`, 126, H - 190);
       }
 
@@ -1333,7 +1345,7 @@
 
     // Category pill (if any) + Two Strangers+ brand logo top-right of card
     if (catText) {
-      ctx.font = '700 32px "Hind Siliguri", "Inter", sans-serif';
+      ctx.font = '700 32px "BnDigits", "Hind Siliguri", "Inter", sans-serif';
       const pillW = ctx.measureText(catText).width + 58;
       drawRoundedRect(ctx, cardX + 56, cardY + 52, pillW, 56, 28);
       ctx.fillStyle = pal.pillBg; ctx.fill();
@@ -1349,7 +1361,7 @@
     const textMaxW = cardW - 112;
     if (post.title) {
       ctx.fillStyle = pal.ink;
-      ctx.font = `700 ${isSq ? 42 : 48}px "Hind Siliguri", "Inter", sans-serif`;
+      ctx.font = `700 ${isSq ? 42 : 48}px "BnDigits", "Hind Siliguri", "Inter", sans-serif`;
       for (const line of wrapLines(ctx, post.title, textMaxW, 2)) {
         ctx.fillText(line, cardX + 56, cursorY);
         cursorY += isSq ? 56 : 66;
@@ -1360,7 +1372,7 @@
     ctx.fillStyle = pal.ink;
     const bodyFs = isSq ? (post.body.length > 260 ? 32 : 36) : (post.body.length > 360 ? 38 : 44);
     const lineH = Math.round(bodyFs * 1.56);
-    ctx.font = `500 ${bodyFs}px "Hind Siliguri", "Inter", sans-serif`;
+    ctx.font = `500 ${bodyFs}px "BnDigits", "Hind Siliguri", "Inter", sans-serif`;
     const maxBodyLines = Math.max(4, Math.floor((cardY + cardH - 130 - cursorY) / lineH));
     for (const line of wrapLines(ctx, post.body, textMaxW, maxBodyLines)) {
       ctx.fillText(line, cardX + 56, cursorY);
@@ -1369,7 +1381,7 @@
 
     if (sigName) {
       ctx.fillStyle = pal.muted;
-      ctx.font = '600 30px "Hind Siliguri", "Inter", sans-serif';
+      ctx.font = '600 30px "BnDigits", "Hind Siliguri", "Inter", sans-serif';
       ctx.fillText(`— ${sigName}`, cardX + 56, cardY + cardH - 58);
     }
 
@@ -1390,7 +1402,7 @@
 
     ctx.textAlign = 'center';
     ctx.fillStyle = pal.footerMuted || pal.muted;
-    ctx.font = `500 ${isSq ? 24 : 29}px "Hind Siliguri", "Inter", sans-serif`;
+    ctx.font = `500 ${isSq ? 24 : 29}px "BnDigits", "Hind Siliguri", "Inter", sans-serif`;
     ctx.fillText('twostrangersplus.com — নাম গোপন রেখে মনের কথা ও র‍্যান্ডম চ্যাট', W / 2, isSq ? H - 46 : H - 162);
     ctx.textAlign = 'left';
   }
@@ -3177,12 +3189,16 @@
 
   applyTheme(themeMode);
   applyLanguage();
-  // Instant 0ms feed paint from local cache while fresh API fetch runs in parallel
+  // Instant 0ms feed paint from local cache on fresh visits (skip stale flash on explicit reload)
   try {
-    const cachedFeed = JSON.parse(localStorage.getItem(FEED_CACHE_KEY) || 'null');
-    if (Array.isArray(cachedFeed) && cachedFeed.length > 0) {
-      loadedPosts = cachedFeed;
-      renderFeed();
+    const navEntries = performance && performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+    const isReloadNav = navEntries && navEntries[0] && navEntries[0].type === 'reload';
+    if (!isReloadNav) {
+      const cachedFeed = JSON.parse(localStorage.getItem(FEED_CACHE_KEY) || 'null');
+      if (Array.isArray(cachedFeed) && cachedFeed.length > 0) {
+        loadedPosts = cachedFeed;
+        renderFeed();
+      }
     }
   } catch {}
   restoreSession();

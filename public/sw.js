@@ -1,9 +1,10 @@
-const CACHE_NAME = 'twostrangersplus-shell-v32';
+const CACHE_NAME = 'twostrangersplus-shell-v34';
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=32',
-  '/app.js?v=32',
+  '/styles.css?v=34',
+  '/app.js?v=34',
   '/favicon.svg',
+  '/bn-digits.woff2',
   '/icon-192.png',
   '/world.svg?v=20',
   '/manifest.json'
@@ -31,7 +32,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/admin')) return;
 
   // Cache-first for static assets
-  if (/\.(css|js|svg|png|ico|json)$/i.test(url.pathname)) {
+  if (/\.(css|js|svg|png|ico|json|woff2)$/i.test(url.pathname)) {
     event.respondWith(
       caches.match(req).then((cached) => cached || fetch(req).then((res) => {
         if (res && res.ok) {

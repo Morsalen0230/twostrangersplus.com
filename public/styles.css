@@ -2,6 +2,16 @@
    MonerKotha — Human-Crafted Monochrome Editorial UI (Threads / Substack Style)
    Pure Light + True OLED Dark · Zero AI-Template Clutter · Native Mobile PWA
    ========================================================================== */
+@font-face {
+  font-family: 'BnDigits';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/bn-digits.woff2') format('woff2');
+  unicode-range: U+09E6-09EF;
+  size-adjust: 95%;
+}
+
 :root {
   --bg: #f8f8fa;
   --surface: #ffffff;
@@ -21,7 +31,7 @@
   --rose: #e11d48;
   --danger: #dc2626;
   --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.16);
-  --font-sans: 'Hind Siliguri', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'BnDigits', 'Hind Siliguri', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 [data-theme="dark"] {

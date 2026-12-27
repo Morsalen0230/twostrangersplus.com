@@ -61,7 +61,8 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="/styles.css?v=32" />
+  <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
+  <link rel="stylesheet" href="/styles.css?v=34" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -283,13 +284,8 @@
         <span class="compose-cta" data-i18n="writeShort">লিখুন</span>
       </button>
 
-      <!-- Minimalist Feed Tabs & Category Filter -->
+      <!-- Minimalist Category Filter -->
       <section class="feed-controls" aria-label="Feed filters">
-        <div class="tab-group" role="tablist">
-          <button type="button" class="tab-btn active" data-tab="trending" role="tab" aria-selected="true" data-i18n="tabTrending">ট্রেন্ডিং</button>
-          <button type="button" class="tab-btn" data-tab="latest" role="tab" aria-selected="false" data-i18n="tabLatest">নতুন</button>
-          <button type="button" class="tab-btn" data-tab="advice" role="tab" aria-selected="false" data-i18n="tabAdvice">পরামর্শ চাই</button>
-        </div>
         <div class="cat-pills" role="group" aria-label="Categories">
           <button type="button" class="cat-pill active" data-cat="all" data-i18n="catAll">সব</button>
           <button type="button" class="cat-pill" data-cat="love" data-i18n="catLove">ভালোবাসা</button>
@@ -877,6 +873,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=32"></script>
+  <script defer src="/app.js?v=34"></script>
 </body>
 </html>
