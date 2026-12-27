@@ -343,6 +343,7 @@
     chatPeerName: $('chatPeerName'),
     chatPeerSub: $('chatPeerSub'),
     chatOnlineMembers: $('chatOnlineMembers'),
+    chatSoundBtn: $('chatSoundBtn'),
     chatAddFriendBtn: $('chatAddFriendBtn'),
     chatFindBtn: $('chatFindBtn'),
     chatLeaveBtn: $('chatLeaveBtn'),
@@ -2260,16 +2261,30 @@
         ? (lang === 'bn' ? 'সাউন্ড: চালু' : 'Sound: ON')
         : (lang === 'bn' ? 'সাউন্ড: বন্ধ' : 'Sound: OFF');
     }
+    if (el.chatSoundBtn) {
+      const useEl = el.chatSoundBtn.querySelector('svg use');
+      if (useEl) useEl.setAttribute('href', soundEnabled ? '#ico-vol-on' : '#ico-vol-off');
+      el.chatSoundBtn.title = soundEnabled
+        ? (lang === 'bn' ? 'সাউন্ড বন্ধ করুন' : 'Mute sound')
+        : (lang === 'bn' ? 'সাউন্ড চালু করুন' : 'Unmute sound');
+      el.chatSoundBtn.style.color = soundEnabled ? '' : 'var(--muted)';
+      el.chatSoundBtn.style.opacity = soundEnabled ? '1' : '0.65';
+    }
+  }
+  function toggleUiSound(showFeedback = false) {
+    soundEnabled = !soundEnabled;
+    localStorage.setItem('mk_sound', soundEnabled ? '1' : '0');
+    updateSoundBtn();
+    if (soundEnabled) playUiSound('react');
+    if (showFeedback) {
+      showToast(soundEnabled
+        ? (lang === 'bn' ? 'সাউন্ড চালু করা হয়েছে' : 'Sound enabled')
+        : (lang === 'bn' ? 'সাউন্ড বন্ধ করা হয়েছে' : 'Sound muted'));
+    }
   }
   updateSoundBtn();
-  if (el.soundToggleBtn) {
-    el.soundToggleBtn.addEventListener('click', () => {
-      soundEnabled = !soundEnabled;
-      localStorage.setItem('mk_sound', soundEnabled ? '1' : '0');
-      updateSoundBtn();
-      if (soundEnabled) playUiSound('react');
-    });
-  }
+  if (el.soundToggleBtn) el.soundToggleBtn.addEventListener('click', () => toggleUiSound(false));
+  if (el.chatSoundBtn) el.chatSoundBtn.addEventListener('click', () => toggleUiSound(true));
 
   if (el.editProfileForm) {
     el.editProfileForm.addEventListener('submit', async (e) => {
