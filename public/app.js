@@ -654,9 +654,35 @@
   // ============================================================
   // CONFESSION WALL FEED, REACTIONS & COMMENTS
   // ============================================================
+  const REACT_ICON_MAP = { heart: 'ico-heart', hug: 'ico-hug', insight: 'ico-spark', wow: 'ico-wow' };
+
+  function syncPostReactionButtons(postId, reactions, popType = null) {
+    if (!postId || !reactions) return;
+    const rows = document.querySelectorAll(`.react-row[data-post-id="${CSS.escape(postId)}"]`);
+    rows.forEach((row) => {
+      Object.keys(REACT_ICON_MAP).forEach((k) => {
+        const btn = row.querySelector(`.react-btn[data-react-type="${k}"]`);
+        if (!btn) return;
+        const isAct = Boolean(myReactions[`${postId}:${k}`]);
+        btn.classList.toggle('reacted', isAct);
+        const useEl = btn.querySelector('svg use');
+        if (useEl) useEl.setAttribute('href', `#${isAct ? `${REACT_ICON_MAP[k]}-fill` : REACT_ICON_MAP[k]}`);
+        const strong = btn.querySelector('strong');
+        if (strong) strong.textContent = String(reactions[k] || 0);
+        if (popType && k === popType && isAct) {
+          btn.classList.remove('react-pop');
+          void btn.offsetWidth;
+          btn.classList.add('react-pop');
+          setTimeout(() => btn.classList.remove('react-pop'), 340);
+        }
+      });
+    });
+  }
+
   function buildReactionsBar(post) {
     const row = document.createElement('div');
     row.className = 'react-row';
+    row.dataset.postId = post.id;
     const defs = [
       { key: 'heart', icon: 'ico-heart', label: t('reactHeart') },
       { key: 'hug', icon: 'ico-hug', label: t('reactHug') },
@@ -680,14 +706,15 @@
         if (wasActive) delete myReactions[rKey];
         else { myReactions[rKey] = true; playUiSound('react'); }
         localStorage.setItem('mk_reacts', JSON.stringify(myReactions));
+        if (!post.reactions) post.reactions = { heart: 0, hug: 0, insight: 0, wow: 0 };
         post.reactions[d.key] = Math.max(0, (post.reactions[d.key] || 0) + delta);
         const inFeed = loadedPosts.find((x) => x.id === post.id);
         if (inFeed) inFeed.reactions = { ...post.reactions };
         const inMine = myPostsCache.find((x) => x.id === post.id);
         if (inMine) inMine.reactions = { ...post.reactions };
-        renderFeed();
-        if (activeDetailPost && activeDetailPost.id === post.id) renderDetailReactions(post);
-        if (activeView === 'friends' && activeProfileTab === 'posts') renderMyPosts();
+        if (activeDetailPost && activeDetailPost.id === post.id) activeDetailPost.reactions = { ...post.reactions };
+        // Update ONLY reaction buttons in-place & bounce ONLY the clicked reaction!
+        syncPostReactionButtons(post.id, post.reactions, delta > 0 ? d.key : null);
         try {
           const res = await fetch(`/api/posts/${encodeURIComponent(post.id)}/react`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -698,9 +725,8 @@
             post.reactions = data.reactions;
             if (inFeed) inFeed.reactions = { ...data.reactions };
             if (inMine) inMine.reactions = { ...data.reactions };
-            renderFeed();
-            if (activeDetailPost && activeDetailPost.id === post.id) renderDetailReactions(post);
-            if (activeView === 'friends' && activeProfileTab === 'posts') renderMyPosts();
+            if (activeDetailPost && activeDetailPost.id === post.id) activeDetailPost.reactions = { ...data.reactions };
+            syncPostReactionButtons(post.id, data.reactions, null);
           }
         } catch {}
       });
@@ -872,10 +898,25 @@
     return card;
   }
 
+  let feedFetchedOnce = false;
   function renderFeed() {
     if (!el.feedGrid) return;
     el.feedGrid.innerHTML = '';
-    if (!loadedPosts.length) { if (el.emptyState) el.emptyState.classList.remove('hidden'); return; }
+    if (!loadedPosts.length) {
+      if (!feedFetchedOnce) {
+        // Still loading: show smooth skeleton cards instead of "no posts" message
+        if (el.emptyState) el.emptyState.classList.add('hidden');
+        for (let i = 0; i < 3; i += 1) {
+          const sk = document.createElement('div');
+          sk.className = 'post-card feed-skeleton';
+          sk.innerHTML = '<div class="sk-row"><span class="sk-av"></span><span class="sk-line sk-w40"></span></div><span class="sk-line sk-w90"></span><span class="sk-line sk-w75"></span><span class="sk-line sk-w55"></span>';
+          el.feedGrid.appendChild(sk);
+        }
+        return;
+      }
+      if (el.emptyState) el.emptyState.classList.remove('hidden');
+      return;
+    }
     if (el.emptyState) el.emptyState.classList.add('hidden');
     loadedPosts.forEach((p) => el.feedGrid.appendChild(createPostCard(p)));
   }
@@ -911,6 +952,7 @@
       const res = await fetch(`/api/posts?${params.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       if (!data || !data.ok) return;
+      feedFetchedOnce = true;
       if (reset) {
         loadedPosts = data.posts;
       } else {
@@ -2348,7 +2390,7 @@
     }
   });
 
-  // Real-time live Wall post injection (silent, zero popup pill, Facebook/Threads feel)
+  // Real-time live Wall post injection (Zero-Jump: NEVER shifts what user is currently reading!)
   socket.on('new_post', (post) => {
     if (!post || !post.id || !el.feedGrid) return;
     if (loadedPosts.some((x) => x.id === post.id)) return;
@@ -2357,50 +2399,44 @@
       : (activeCat === 'all' || activeCat === post.category);
     if (searchQuery || !catOk) return;
 
-    loadedPosts.unshift(post);
-    if (activeTab === 'latest' && activeCat === 'all') {
-      try { localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(loadedPosts.slice(0, 12))); } catch {}
-    }
     if (el.emptyState) el.emptyState.classList.add('hidden');
-
     const card = createPostCard(post);
     card.classList.add('live-in');
 
-    if (activeView !== 'wall' || window.scrollY < 160) {
+    if (activeView !== 'wall') {
+      loadedPosts.unshift(post);
       el.feedGrid.insertBefore(card, el.feedGrid.firstChild);
-    } else {
-      // User is scrolled mid-feed: insert silently right below the post they are currently reading
-      const cards = el.feedGrid.querySelectorAll('.post-card');
-      let insertBeforeNode = null;
-      for (let i = 0; i < cards.length; i += 1) {
-        if (cards[i].getBoundingClientRect().top > 120) {
-          insertBeforeNode = cards[i];
-          break;
-        }
+      return;
+    }
+
+    // While reading on Wall, strictly insert BELOW the visible viewport so screen never jumps 1px!
+    const cards = Array.from(el.feedGrid.querySelectorAll('.post-card'));
+    const viewBottom = (window.innerHeight || 700) - 10;
+    let insertIdx = -1;
+    for (let i = 0; i < cards.length; i += 1) {
+      if (cards[i].getBoundingClientRect().top >= viewBottom) {
+        insertIdx = i;
+        break;
       }
-      if (insertBeforeNode) el.feedGrid.insertBefore(card, insertBeforeNode);
-      else el.feedGrid.appendChild(card);
+    }
+    if (insertIdx >= 0 && cards[insertIdx]) {
+      loadedPosts.splice(insertIdx, 0, post);
+      el.feedGrid.insertBefore(card, cards[insertIdx]);
+    } else {
+      loadedPosts.push(post);
+      el.feedGrid.appendChild(card);
     }
   });
 
-  // Real-time live Reaction updates (in-place count update, zero scroll jump)
+  // Real-time live Reaction updates (in-place count update, zero scroll jump or animation replay)
   socket.on('post_reacted', (d = {}) => {
     if (!d || !d.id || !d.reactions) return;
     const item = loadedPosts.find((p) => p.id === d.id);
     if (item) item.reactions = { ...d.reactions };
-    if (el.feedGrid) {
-      const card = el.feedGrid.querySelector(`.post-card[data-post-id="${CSS.escape(d.id)}"]`);
-      if (card) {
-        Object.keys(d.reactions).forEach((k) => {
-          const strong = card.querySelector(`.react-btn[data-react-type="${k}"] strong`);
-          if (strong) strong.textContent = String(d.reactions[k] || 0);
-        });
-      }
-    }
-    if (activeDetailPost && activeDetailPost.id === d.id) {
-      activeDetailPost.reactions = { ...d.reactions };
-      renderDetailReactions(activeDetailPost);
-    }
+    const inMine = myPostsCache.find((p) => p.id === d.id);
+    if (inMine) inMine.reactions = { ...d.reactions };
+    if (activeDetailPost && activeDetailPost.id === d.id) activeDetailPost.reactions = { ...d.reactions };
+    syncPostReactionButtons(d.id, d.reactions, null);
   });
 
   // Real-time live Comment & Reply updates (updates card count + open Advice modal live)
@@ -2982,9 +3018,34 @@
     }
   }
 
+  const RANDOM_WRITE_THEMES = ['emerald', 'ocean', 'indigo', 'crimson', 'amber', 'slate'];
+  let lastRandomWriteTheme = '';
+  let writeThemeManuallyPicked = false;
+
+  function pickRandomWriteTheme() {
+    const pool = RANDOM_WRITE_THEMES.filter((x) => x !== lastRandomWriteTheme);
+    const chosen = pool[Math.floor(Math.random() * pool.length)] || 'emerald';
+    lastRandomWriteTheme = chosen;
+    applyWriteComposerTheme(chosen);
+    if (el.writeThemePicker) {
+      el.writeThemePicker.querySelectorAll('.swatch').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-theme-val') === chosen);
+      });
+    }
+    if (el.writeCustomSwatch) el.writeCustomSwatch.classList.remove('active');
+  }
+
   const openWrite = () => {
     if (el.writeErrorMsg) el.writeErrorMsg.classList.add('hidden');
     syncWriteAuthorLock();
+    const hasDraft = Boolean((el.postBodyInput && el.postBodyInput.value.trim()) || (el.postTitleInput && el.postTitleInput.value.trim()));
+    if (!writeThemeManuallyPicked && !hasDraft) {
+      applyWriteComposerTheme('none');
+      if (el.writeThemePicker) {
+        el.writeThemePicker.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('active', b.getAttribute('data-theme-val') === 'none'));
+      }
+      if (el.writeCustomSwatch) el.writeCustomSwatch.classList.remove('active');
+    }
     showModal(el.writeModal);
     if (el.postBodyInput) el.postBodyInput.focus();
   };
@@ -3003,6 +3064,7 @@
   if (el.writeThemePicker) {
     el.writeThemePicker.querySelectorAll('.swatch[data-theme-val]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        writeThemeManuallyPicked = true;
         const val = btn.getAttribute('data-theme-val') || 'none';
         el.writeThemePicker.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('active', b === btn));
         applyWriteComposerTheme(val);
@@ -3011,6 +3073,7 @@
   }
   if (el.writeCustomColor) {
     el.writeCustomColor.addEventListener('input', () => {
+      writeThemeManuallyPicked = true;
       if (el.writeThemePicker) el.writeThemePicker.querySelectorAll('.swatch[data-theme-val]').forEach((b) => b.classList.remove('active'));
       if (el.writeCustomSwatch) el.writeCustomSwatch.classList.add('active');
       applyWriteComposerTheme(el.writeCustomColor.value);
@@ -3043,6 +3106,7 @@
           return;
         }
         el.writeForm.reset();
+        writeThemeManuallyPicked = false;
         playUiSound('reply');
         selectedWriteCat = 'none';
         if (el.writeCatPicker) {
@@ -3060,9 +3124,11 @@
             ? 'আপনার পোস্টটি জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলেই ওয়ালে দেখাবে।'
             : 'Post submitted! It will appear on the wall once approved by Admin.');
         } else {
-          if (!loadedPosts.some((x) => x.id === data.post.id)) loadedPosts.unshift(data.post);
+          // Always show user's OWN newly published post right at the top (even if socket already placed it below fold)
+          loadedPosts = [data.post, ...loadedPosts.filter((x) => x.id !== data.post.id)];
           switchView('wall');
           renderFeed();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           showToast(t('posted'));
         }
       } finally { if (el.submitPostBtn) el.submitPostBtn.disabled = false; }
@@ -3201,6 +3267,7 @@
       }
     }
   } catch {}
+  if (!loadedPosts.length && !document.body.dataset.initialPost) renderFeed();
   restoreSession();
   fetchPosts(true).then(() => {
     const initId = document.body.dataset.initialPost;
