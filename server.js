@@ -902,8 +902,9 @@ function computeTrendingScore(p) {
   const r = p.reactions || {};
   const totalReacts = (r.heart || 0) + (r.hug || 0) + (r.insight || 0) + (r.wow || 0);
   const commentWeight = (Array.isArray(p.comments) ? p.comments.length : 0) * 3;
-  const ageHours = Math.max(0.5, (Date.now() - (p.createdAt || Date.now())) / (3600 * 1000));
-  return (totalReacts + commentWeight + 1) / Math.pow(ageHours + 2, 1.15);
+  const ageHours = Math.max(0.2, (Date.now() - (p.createdAt || Date.now())) / (3600 * 1000));
+  const freshBoost = ageHours < 6 ? Math.round((6 - ageHours) * 70) : 0;
+  return (totalReacts + commentWeight + freshBoost + 1) / Math.pow(ageHours + 1.5, 1.15);
 }
 
 function toPublicPost(p, includeComments = false) {
@@ -1063,7 +1064,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 app.get('/api/posts', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   recordVisit(hashIp(getClientIp(req)));
-  const tab = String(req.query.tab || 'trending').toLowerCase();
+  const tab = String(req.query.tab || 'latest').toLowerCase();
   const category = String(req.query.category || 'all').toLowerCase();
   const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -1081,8 +1082,8 @@ app.get('/api/posts', (req, res) => {
   }
 
   const sorted = [...list].sort((a, b) => {
-    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
     if (tab === 'latest') return (b.createdAt || 0) - (a.createdAt || 0);
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
     return computeTrendingScore(b) - computeTrendingScore(a);
   });
 
@@ -1360,6 +1361,7 @@ app.post('/api/admin/posts/:id/approve', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   const post = posts.find((p) => p.id === req.params.id);
   if (!post) return res.status(404).json({ error: 'Not found' });
+  if (post.status === 'pending') post.createdAt = Date.now();
   post.status = 'approved';
   post.hidden = false;
   savePostsToDisk(false);

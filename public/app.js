@@ -201,7 +201,7 @@
   let lang = localStorage.getItem('mk_lang') || 'bn';
   let themeMode = localStorage.getItem('mk_theme') || 'light';
   let activeView = 'wall';
-  let activeTab = 'trending';
+  let activeTab = 'latest';
   let activeCat = 'all';
   let searchQuery = '';
   let currentPage = 1;
@@ -823,11 +823,11 @@
     loadedPosts.forEach((p) => el.feedGrid.appendChild(createPostCard(p)));
   }
 
-  const FEED_CACHE_KEY = 'mk_feed_cache_v2';
+  const FEED_CACHE_KEY = 'mk_feed_cache_v3';
 
   async function fetchPosts(reset = true) {
     if (reset) currentPage = 1;
-    const isDefaultFeed = reset && activeTab === 'trending' && activeCat === 'all' && !searchQuery;
+    const isDefaultFeed = reset && activeTab === 'latest' && activeCat === 'all' && !searchQuery;
     const params = new URLSearchParams({ tab: activeTab, category: activeCat, q: searchQuery, page: String(currentPage), limit: '12' });
     try {
       const res = await fetch(`/api/posts?${params.toString()}`, { cache: 'no-store' });
@@ -2328,7 +2328,7 @@
   if (el.langToggleBtn) el.langToggleBtn.addEventListener('click', () => { lang = lang === 'bn' ? 'en' : 'bn'; applyLanguage(); });
   document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      activeTab = btn.getAttribute('data-tab') || 'trending';
+      activeTab = btn.getAttribute('data-tab') || 'latest';
       document.querySelectorAll('.tab-btn[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
       fetchPosts(true);
     });
