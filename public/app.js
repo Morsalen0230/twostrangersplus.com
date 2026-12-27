@@ -79,8 +79,9 @@
       statPosts: 'পোস্ট',
       statFriends: 'বন্ধু',
       statSupport: 'রিঅ্যাকশন',
-      ptabFriends: 'বন্ধুরা',
-      ptabPosts: 'আমার পোস্ট',
+      ptabFriends: 'বন্ধু',
+      ptabMembers: 'বন্ধুরা',
+      ptabPosts: 'পোস্ট',
       ptabSettings: 'সেটিংস',
       noMyPosts: 'আপনি এখনো লগইন অবস্থায় কোনো পোস্ট করেননি।',
       editProfileTitle: 'প্রোফাইল তথ্য',
@@ -172,6 +173,7 @@
       statFriends: 'Friends',
       statSupport: 'Reactions',
       ptabFriends: 'Friends',
+      ptabMembers: 'Members',
       ptabPosts: 'My Posts',
       ptabSettings: 'Settings',
       noMyPosts: 'You have not posted while signed in yet.',
@@ -323,6 +325,7 @@
     emptyWriteBtn: $('emptyWriteBtn'),
     mnavWriteBtn: $('mnavWriteBtn'),
     feedGrid: $('feedGrid'),
+    searchPeopleBox: $('searchPeopleBox'),
     emptyState: $('emptyState'),
     loadMoreBtn: $('loadMoreBtn'),
 
@@ -367,6 +370,13 @@
     profileStatSupport: $('profileStatSupport'),
     quickEditProfileBtn: $('quickEditProfileBtn'),
     ptabFriendsPane: $('ptabFriendsPane'),
+    ptabMembersPane: $('ptabMembersPane'),
+    membersSearchInput: $('membersSearchInput'),
+    membersQuotaPill: $('membersQuotaPill'),
+    membersListBox: $('membersListBox'),
+    membersEmptyBox: $('membersEmptyBox'),
+    membersLoadMoreWrap: $('membersLoadMoreWrap'),
+    membersLoadMoreBtn: $('membersLoadMoreBtn'),
     ptabPostsPane: $('ptabPostsPane'),
     ptabSettingsPane: $('ptabSettingsPane'),
     myPostsList: $('myPostsList'),
@@ -626,7 +636,7 @@
       const k = node.getAttribute('data-i18n');
       if (k) node.textContent = t(k);
     });
-    if (el.searchInput) el.searchInput.placeholder = lang === 'bn' ? 'গল্প বা টপিক খুঁজুন...' : 'Search stories...';
+    if (el.searchInput) el.searchInput.placeholder = lang === 'bn' ? 'গল্প, টপিক বা মানুষের নাম খুঁজুন...' : 'Search stories or people...';
     if (el.chatMsgInput) el.chatMsgInput.placeholder = lang === 'bn' ? 'মেসেজ লিখুন...' : 'Type a message...';
     if (el.chatInterestInput) el.chatInterestInput.placeholder = lang === 'bn' ? 'টপিক লিখে Enter চাপুন (যেমন: music)...' : 'Type a topic + Enter (e.g. music)...';
     renderFeed();
@@ -915,7 +925,7 @@
         }
         return;
       }
-      if (el.emptyState) el.emptyState.classList.remove('hidden');
+      if (el.emptyState) el.emptyState.classList.toggle('hidden', matchedPeople.length > 0);
       return;
     }
     if (el.emptyState) el.emptyState.classList.add('hidden');
@@ -1549,9 +1559,148 @@
       b.classList.toggle('active', b.getAttribute('data-ptab') === activeProfileTab);
     });
     if (el.ptabFriendsPane) el.ptabFriendsPane.classList.toggle('hidden', activeProfileTab !== 'friends');
+    if (el.ptabMembersPane) el.ptabMembersPane.classList.toggle('hidden', activeProfileTab !== 'members');
     if (el.ptabPostsPane) el.ptabPostsPane.classList.toggle('hidden', activeProfileTab !== 'posts');
     if (el.ptabSettingsPane) el.ptabSettingsPane.classList.toggle('hidden', activeProfileTab !== 'settings');
     if (activeProfileTab === 'posts' && currentUser) loadMyPosts();
+    if (activeProfileTab === 'members' && currentUser) loadMembersDirectory(true);
+  }
+
+  let membersListCache = [];
+  let membersPage = 1;
+  let membersHasMore = false;
+  let membersDailyRemaining = 6;
+  let membersDailyLimit = 6;
+
+  function updateMembersQuotaPill() {
+    if (!el.membersQuotaPill) return;
+    const exhausted = membersDailyRemaining <= 0;
+    el.membersQuotaPill.classList.toggle('hidden', !exhausted);
+    el.membersQuotaPill.classList.toggle('exhausted', exhausted);
+    if (exhausted) {
+      el.membersQuotaPill.textContent = lang === 'bn'
+        ? `আজকের লিমিট শেষ (${membersDailyLimit}/${membersDailyLimit})`
+        : `Daily limit reached (${membersDailyLimit}/${membersDailyLimit})`;
+    }
+  }
+
+  function renderMembersDirectory() {
+    if (!el.membersListBox) return;
+    el.membersListBox.innerHTML = '';
+    updateMembersQuotaPill();
+    if (!membersListCache.length) {
+      if (el.membersEmptyBox) el.membersEmptyBox.classList.remove('hidden');
+      if (el.membersLoadMoreWrap) el.membersLoadMoreWrap.classList.add('hidden');
+      return;
+    }
+    if (el.membersEmptyBox) el.membersEmptyBox.classList.add('hidden');
+    membersListCache.forEach((m) => {
+      const row = document.createElement('div');
+      row.className = 'friend-row';
+      const subParts = [`@${m.username}`, m.online ? (lang === 'bn' ? 'অনলাইন' : 'Online') : (lang === 'bn' ? 'অফলাইন' : 'Offline')];
+      if (m.city) subParts.push(m.city);
+      let btnLabel = lang === 'bn' ? 'বন্ধু করুন' : 'Add';
+      let btnCls = 'btn-primary sm';
+      let btnDisabled = false;
+      if (m.relation === 'friend') {
+        btnLabel = lang === 'bn' ? 'বন্ধু ✓' : 'Friend ✓';
+        btnCls = 'btn-outline sm';
+        btnDisabled = true;
+      } else if (m.relation === 'outgoing') {
+        btnLabel = lang === 'bn' ? 'পাঠানো ✓' : 'Sent ✓';
+        btnCls = 'btn-outline sm';
+        btnDisabled = true;
+      } else if (m.relation === 'incoming') {
+        btnLabel = lang === 'bn' ? 'অ্যাকসেপ্ট' : 'Accept';
+      }
+      row.innerHTML = `
+        <div class="friend-info" style="cursor:pointer;">
+          <div class="friend-av">${avatarSvg(m.avatar || 'boy')}</div>
+          <div class="friend-meta">
+            <strong>${escHtml(m.displayName)}</strong>
+            <span><i class="${m.online ? 'dot-on' : 'dot-off'}"></i>${escHtml(subParts.join(' · '))}</span>
+          </div>
+        </div>
+        <div class="friend-acts">
+          <button type="button" class="${btnCls}" data-act="add" ${btnDisabled ? 'disabled' : ''}>${btnLabel}</button>
+        </div>`;
+      row.querySelector('.friend-info').onclick = () => openPublicProfile(m.username);
+      const addBtn = row.querySelector('[data-act="add"]');
+      if (addBtn && !btnDisabled) {
+        addBtn.onclick = async () => {
+          addBtn.disabled = true;
+          try {
+            const res = await fetch('/api/friends/request', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+              body: JSON.stringify({ username: m.username })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+              if (typeof data.dailyRemaining === 'number') {
+                membersDailyRemaining = data.dailyRemaining;
+                updateMembersQuotaPill();
+              }
+              showToast((data && data.error) || 'Failed');
+              addBtn.disabled = false;
+              return;
+            }
+            if (typeof data.dailyRemaining === 'number') {
+              membersDailyRemaining = data.dailyRemaining;
+              updateMembersQuotaPill();
+            }
+            if (data.relation === 'friend') {
+              m.relation = 'friend';
+              if (data.user) { currentUser = data.user; renderAuthState(); }
+              showToast(lang === 'bn' ? 'বন্ধু হিসেবে যুক্ত হয়েছেন!' : 'You are now friends!');
+            } else {
+              m.relation = 'outgoing';
+              showToast(lang === 'bn' ? 'ফ্রেন্ড রিকোয়েস্ট পাঠানো হয়েছে!' : 'Friend request sent!');
+            }
+            renderMembersDirectory();
+          } catch {
+            addBtn.disabled = false;
+          }
+        };
+      }
+      el.membersListBox.appendChild(row);
+    });
+    if (el.membersLoadMoreWrap) el.membersLoadMoreWrap.classList.toggle('hidden', !membersHasMore);
+  }
+
+  async function loadMembersDirectory(reset = true) {
+    if (!authToken || !currentUser) return;
+    if (reset) membersPage = 1;
+    const q = el.membersSearchInput ? el.membersSearchInput.value.trim() : '';
+    try {
+      const res = await fetch(`/api/users/directory?q=${encodeURIComponent(q)}&page=${membersPage}&limit=30`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+        cache: 'no-store'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      const rows = Array.isArray(data.users) ? data.users : [];
+      membersListCache = reset ? rows : [...membersListCache, ...rows.filter((x) => !membersListCache.some((y) => y.username === x.username))];
+      membersHasMore = Boolean(data.hasMore);
+      if (typeof data.dailyRemaining === 'number') membersDailyRemaining = data.dailyRemaining;
+      if (typeof data.dailyLimit === 'number') membersDailyLimit = data.dailyLimit;
+      renderMembersDirectory();
+    } catch {}
+  }
+
+  let membersSearchTimer = null;
+  if (el.membersSearchInput) {
+    el.membersSearchInput.addEventListener('input', () => {
+      clearTimeout(membersSearchTimer);
+      membersSearchTimer = setTimeout(() => loadMembersDirectory(true), 240);
+    });
+  }
+  if (el.membersLoadMoreBtn) {
+    el.membersLoadMoreBtn.addEventListener('click', () => {
+      if (!membersHasMore) return;
+      membersPage += 1;
+      loadMembersDirectory(false);
+    });
   }
 
   document.querySelectorAll('.ptab-btn').forEach((b) => {
@@ -2361,7 +2510,10 @@
     if (el.chatDiceBtn) el.chatDiceBtn.disabled = !conn;
     if (el.chatNextBtn) el.chatNextBtn.classList.toggle('hidden', chatState !== 'connected');
     if (el.chatEndedBar) el.chatEndedBar.classList.toggle('hidden', chatState !== 'ended');
-    if (el.chatAddFriendBtn) el.chatAddFriendBtn.classList.toggle('hidden', chatState !== 'connected' || !currentPartner);
+    if (el.chatAddFriendBtn) {
+      const alreadyRevealed = Boolean(currentPartner && currentPartner.revealed && currentPartner.username);
+      el.chatAddFriendBtn.classList.toggle('hidden', chatState !== 'connected' || !currentPartner || alreadyRevealed);
+    }
     if (el.chatLeaveBtn) {
       el.chatLeaveBtn.textContent = chatState === 'dm'
         ? (lang === 'bn' ? '← লবি' : '← Lobby')
@@ -2569,15 +2721,18 @@
     currentPartner = d.partner || null;
     if (el.chatMessages) el.chatMessages.innerHTML = '';
     if (el.chatTypingBar) el.chatTypingBar.classList.add('hidden');
-    if (el.chatPeerAvatar && currentPartner) el.chatPeerAvatar.innerHTML = avatarSvg(currentPartner.avatar);
+    const isRevealed = Boolean(currentPartner && (d.isFriendChat || currentPartner.revealed) && currentPartner.username);
+    if (el.chatPeerAvatar && currentPartner) {
+      el.chatPeerAvatar.innerHTML = isRevealed ? avatarSvg(currentPartner.avatar) : avatarSvg('boy');
+    }
     if (el.chatPeerName && currentPartner) {
-      el.chatPeerName.textContent = currentPartner.isGuest || !currentPartner.username
-        ? (lang === 'bn' ? 'অচেনা একজন' : 'Stranger')
-        : `${currentPartner.displayName} (@${currentPartner.username})`;
+      el.chatPeerName.textContent = isRevealed
+        ? `${currentPartner.displayName} (@${currentPartner.username})`
+        : (lang === 'bn' ? 'অচেনা একজন' : 'Stranger');
     }
     if (el.chatPeerSub && currentPartner) {
       const subParts = [lang === 'bn' ? 'অনলাইন' : 'Online'];
-      if (currentPartner.city) subParts.push(currentPartner.city);
+      if (isRevealed && currentPartner.city) subParts.push(currentPartner.city);
       el.chatPeerSub.innerHTML = `<span class="dot-on" style="margin-right:5px;"></span>${escHtml(subParts.join(' · '))}`;
     }
     const common = Array.isArray(d.commonInterests) ? d.commonInterests : [];
@@ -2664,7 +2819,10 @@
     if (!el.chatMessages) return;
     const box = document.createElement('div');
     box.className = 'friend-req-box';
-    box.innerHTML = `<span><strong>${escHtml(d.displayName || d.username)}</strong> আপনাকে বন্ধু করতে চায়!</span><div style="display:flex;gap:8px;"><button type="button" class="btn-ghost">না</button><button type="button" class="btn-primary sm">অ্যাকসেপ্ট</button></div>`;
+    const label = d.anonymous || (!d.displayName && !d.username)
+      ? (lang === 'bn' ? '<strong>অচেনা পার্টনার</strong> আপনাকে বন্ধু করতে চায়! (অ্যাকসেপ্ট করলে একে অপরের নাম দেখতে পাবেন)' : '<strong>Stranger</strong> wants to add you as a friend! (Accept to reveal names)')
+      : `<strong>${escHtml(d.displayName || d.username)}</strong> আপনাকে বন্ধু করতে চায়!`;
+    box.innerHTML = `<span>${label}</span><div style="display:flex;gap:8px;"><button type="button" class="btn-ghost">না</button><button type="button" class="btn-primary sm">অ্যাকসেপ্ট</button></div>`;
     const btns = box.querySelectorAll('button');
     btns[0].onclick = () => { socket.emit('friend_request_decline'); box.remove(); };
     btns[1].onclick = () => { socket.emit('friend_request_accept'); box.remove(); };
@@ -2682,7 +2840,22 @@
       currentUser.friends = d.friends;
       renderAuthState();
     }
-    appendChatSys('বন্ধু লিস্টে সেভ হয়েছে!');
+    if (d.partner && d.partner.username) {
+      currentPartner = { ...d.partner, revealed: true };
+      if (el.chatPeerAvatar) el.chatPeerAvatar.innerHTML = avatarSvg(currentPartner.avatar);
+      if (el.chatPeerName) el.chatPeerName.textContent = `${currentPartner.displayName} (@${currentPartner.username})`;
+      if (el.chatPeerSub) {
+        const subParts = [lang === 'bn' ? 'অনলাইন' : 'Online'];
+        if (currentPartner.city) subParts.push(currentPartner.city);
+        el.chatPeerSub.innerHTML = `<span class="dot-on" style="margin-right:5px;"></span>${escHtml(subParts.join(' · '))}`;
+      }
+      setChatControls();
+      appendChatSys(lang === 'bn'
+        ? `বন্ধু হয়েছেন! পার্টনারের নাম: ${currentPartner.displayName} (@${currentPartner.username})`
+        : `You are now friends with ${currentPartner.displayName} (@${currentPartner.username})!`);
+    } else {
+      appendChatSys('বন্ধু লিস্টে সেভ হয়েছে!');
+    }
   });
   socket.on('friends_online_status', (d = {}) => {
     onlineFriends = new Set((d.online || []).map((x) => String(x).toLowerCase()));
@@ -3009,11 +3182,73 @@
       fetchPosts(true);
     });
   });
+  let matchedPeople = [];
+
+  function renderMatchedPeople() {
+    if (!el.searchPeopleBox) return;
+    if (!searchQuery || !matchedPeople.length) {
+      el.searchPeopleBox.classList.add('hidden');
+      el.searchPeopleBox.innerHTML = '';
+      return;
+    }
+    el.searchPeopleBox.classList.remove('hidden');
+    el.searchPeopleBox.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'search-people-head';
+    head.textContent = lang === 'bn'
+      ? `মানুষজন (${matchedPeople.length})`
+      : `People (${matchedPeople.length})`;
+    el.searchPeopleBox.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'search-people-list';
+    matchedPeople.forEach((u) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'search-person-row';
+      const subParts = [`@${u.username}`];
+      if (u.city) subParts.push(u.city);
+      btn.innerHTML = `
+        <span class="search-person-av">${avatarSvg(u.avatar || 'boy')}</span>
+        <span class="search-person-info">
+          <span class="search-person-name">${escHtml(u.displayName)}<span class="member-vdot">✓</span></span>
+          <span class="search-person-sub">${u.online ? '<span class="dot-on"></span>' : ''}${escHtml(subParts.join(' · '))}</span>
+        </span>
+        <span class="search-person-cta">${lang === 'bn' ? 'প্রোফাইল' : 'Profile'}</span>`;
+      btn.addEventListener('click', () => openPublicProfile(u.username));
+      list.appendChild(btn);
+    });
+    el.searchPeopleBox.appendChild(list);
+  }
+
+  async function fetchMatchedPeople(q) {
+    const clean = String(q || '').trim();
+    if (clean.length < 2) {
+      matchedPeople = [];
+      renderMatchedPeople();
+      return;
+    }
+    try {
+      const res = await fetch(`/api/users/search?q=${encodeURIComponent(clean)}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (searchQuery !== clean) return;
+      matchedPeople = (data && data.ok && Array.isArray(data.users)) ? data.users : [];
+      renderMatchedPeople();
+      if (el.emptyState && !loadedPosts.length && matchedPeople.length) {
+        el.emptyState.classList.add('hidden');
+      }
+    } catch {}
+  }
+
   let searchTimer = null;
   if (el.searchInput) {
     el.searchInput.addEventListener('input', () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { searchQuery = el.searchInput.value.trim(); fetchPosts(true); }, 260);
+      searchTimer = setTimeout(() => {
+        searchQuery = el.searchInput.value.trim();
+        fetchMatchedPeople(searchQuery);
+        fetchPosts(true);
+      }, 240);
     });
   }
   if (el.loadMoreBtn) el.loadMoreBtn.addEventListener('click', () => { currentPage += 1; fetchPosts(false); });

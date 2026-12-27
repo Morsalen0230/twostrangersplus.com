@@ -62,7 +62,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=36" />
+  <link rel="stylesheet" href="/styles.css?v=37" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -296,6 +296,8 @@
         </div>
       </section>
 
+      <section id="searchPeopleBox" class="search-people-box hidden" aria-label="Matching people"></section>
+
       <section id="feedGrid" class="feed-stream" aria-live="polite"></section>
 
       <div id="emptyState" class="empty-state hidden">
@@ -312,7 +314,7 @@
     <aside class="side-rail" aria-label="Search and info">
       <div class="search-inline">
         <svg class="s-ico" aria-hidden="true"><use href="#ico-search"></use></svg>
-        <input type="search" id="searchInput" placeholder="গল্প বা টপিক খুঁজুন..." autocomplete="off" />
+        <input type="search" id="searchInput" placeholder="গল্প, টপিক বা মানুষের নাম খুঁজুন..." autocomplete="off" />
       </div>
       <div class="rail-box">
         <div class="rail-title" data-i18n="brandTitle">Two Strangers+</div>
@@ -456,8 +458,9 @@
 
       <!-- Profile Sub-Tabs -->
       <div class="profile-tabs" role="tablist">
-        <button type="button" class="ptab-btn active" data-ptab="friends" data-i18n="ptabFriends">বন্ধুরা</button>
-        <button type="button" class="ptab-btn" data-ptab="posts" data-i18n="ptabPosts">আমার পোস্ট</button>
+        <button type="button" class="ptab-btn active" data-ptab="friends" data-i18n="ptabFriends">বন্ধু</button>
+        <button type="button" class="ptab-btn" data-ptab="members" data-i18n="ptabMembers">বন্ধুরা</button>
+        <button type="button" class="ptab-btn" data-ptab="posts" data-i18n="ptabPosts">পোস্ট</button>
         <button type="button" class="ptab-btn" data-ptab="settings" data-i18n="ptabSettings">সেটিংস</button>
       </div>
 
@@ -467,6 +470,21 @@
         <div id="friendsListBox" class="friends-list"></div>
         <div id="friendsEmptyBox" class="empty-state hidden">
           <p data-i18n="noFriendsYet">এখনো কোনো বন্ধু নেই—১-অন-১ চ্যাটে কথা বলে "বন্ধু করুন" বাটনে ক্লিক করুন!</p>
+        </div>
+      </div>
+
+      <!-- Sub-Tab 2: All Registered Members Directory -->
+      <div id="ptabMembersPane" class="ptab-pane hidden">
+        <div class="members-toolbar">
+          <input type="search" id="membersSearchInput" class="text-input sm" placeholder="নাম বা @username খুঁজুন..." autocomplete="off" />
+          <span id="membersQuotaPill" class="members-quota-pill exhausted hidden">আজকের লিমিট শেষ (6/6)</span>
+        </div>
+        <div id="membersListBox" class="friends-list"></div>
+        <div id="membersEmptyBox" class="empty-state hidden">
+          <p>কোনো সদস্য পাওয়া যায়নি।</p>
+        </div>
+        <div id="membersLoadMoreWrap" class="hidden" style="text-align:center;margin-top:12px;">
+          <button type="button" id="membersLoadMoreBtn" class="btn-outline sm">আরও দেখুন</button>
         </div>
       </div>
 
@@ -873,6 +891,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=36"></script>
+  <script defer src="/app.js?v=37"></script>
 </body>
 </html>

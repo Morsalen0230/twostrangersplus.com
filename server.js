@@ -1288,7 +1288,8 @@ app.get('/api/posts', (req, res) => {
   }
 
   if (q) {
-    list = list.filter((p) => `${p.title || ''} ${p.body || ''} ${p.authorTag || ''}`.toLowerCase().includes(q));
+    const cleanQ = q.replace(/^@+/, '');
+    list = list.filter((p) => `${p.title || ''} ${p.body || ''} ${p.authorTag || ''} ${p.ownerUsername || ''}`.toLowerCase().includes(cleanQ));
   }
 
   const feedSeed = parseInt(req.query.seed, 10) || 0;
@@ -2009,6 +2010,113 @@ app.delete('/api/posts/:id', (req, res) => {
 });
 
 // Persistent Friend Direct Message (DM) REST API
+const MAX_DAILY_FRIEND_REQUESTS = 6;
+function getDailyFriendReqStatus(user) {
+  const today = new Date().toISOString().slice(0, 10);
+  const used = (user && user.dailyReqDay === today) ? (Number(user.dailyReqCount) || 0) : 0;
+  return { today, used, limit: MAX_DAILY_FRIEND_REQUESTS, remaining: Math.max(0, MAX_DAILY_FRIEND_REQUESTS - used) };
+}
+function consumeDailyFriendReq(user) {
+  const st = getDailyFriendReqStatus(user);
+  if (st.used >= st.limit) return { ok: false, ...st };
+  user.dailyReqDay = st.today;
+  user.dailyReqCount = st.used + 1;
+  return { ok: true, today: st.today, used: st.used + 1, limit: st.limit, remaining: Math.max(0, st.limit - (st.used + 1)) };
+}
+
+// Public Member Directory API (registered BEFORE /api/users/:username)
+app.get('/api/users/directory', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const viewer = getUserByToken(extractBearer(req));
+  if (!viewer) return res.status(401).json({ error: 'লগইন করুন।' });
+  const viewerLower = viewer.username.toLowerCase();
+  const q = String(req.query.q || '').trim().toLowerCase().replace(/^@+/, '').slice(0, 50);
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.max(10, Math.min(50, parseInt(req.query.limit, 10) || 30));
+
+  const list = [];
+  for (const u of usersByUsername.values()) {
+    const uLower = u.username.toLowerCase();
+    if (uLower === viewerLower) continue;
+    if (q) {
+      const hay = `${u.username} ${u.displayName || ''} ${u.city || ''}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
+    const sid = onlineByUser.get(uLower);
+    const isOnline = Boolean(sid && io.sockets.sockets.has(sid));
+    let relation = 'none';
+    if (areFriends(viewer, uLower)) relation = 'friend';
+    else if (Array.isArray(u.incomingRequests) && u.incomingRequests.some((r) => r.username.toLowerCase() === viewerLower)) relation = 'outgoing';
+    else if (Array.isArray(viewer.incomingRequests) && viewer.incomingRequests.some((r) => r.username.toLowerCase() === uLower)) relation = 'incoming';
+    list.push({
+      username: u.username,
+      displayName: u.displayName || u.username,
+      avatar: normalizeAvatar(u.avatar, u.username),
+      city: u.city || '',
+      online: isOnline,
+      relation,
+      createdAt: u.createdAt || 0
+    });
+  }
+  list.sort((a, b) => {
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+  const total = list.length;
+  const start = (page - 1) * limit;
+  const slice = list.slice(start, start + limit).map(({ createdAt: _c, ...u }) => u);
+  const quota = getDailyFriendReqStatus(viewer);
+  return res.json({
+    ok: true,
+    total,
+    page,
+    hasMore: start + limit < total,
+    dailyLimit: quota.limit,
+    dailyUsed: quota.used,
+    dailyRemaining: quota.remaining,
+    users: slice
+  });
+});
+
+// Public Member Search API (must be registered BEFORE /api/users/:username)
+app.get('/api/users/search', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`usearch:${ipHash}`, 45, 60 * 1000)) {
+    return res.status(429).json({ error: 'Too many searches.' });
+  }
+  const rawQ = String(req.query.q || '').trim().toLowerCase().replace(/^@+/, '').slice(0, 50);
+  if (rawQ.length < 2) {
+    return res.json({ ok: true, users: [] });
+  }
+  const matches = [];
+  for (const u of usersByUsername.values()) {
+    const uname = String(u.username || '').toLowerCase();
+    const dname = String(u.displayName || '').toLowerCase();
+    const city = String(u.city || '').toLowerCase();
+    let score = 0;
+    if (uname === rawQ || dname === rawQ) score = 100;
+    else if (uname.startsWith(rawQ) || dname.startsWith(rawQ)) score = 60;
+    else if (uname.includes(rawQ) || dname.includes(rawQ)) score = 35;
+    else if (city && city.includes(rawQ)) score = 15;
+    if (score > 0) {
+      const sid = onlineByUser.get(uname);
+      const isOnline = Boolean(sid && io.sockets.sockets.has(sid));
+      matches.push({
+        score: score + (isOnline ? 10 : 0),
+        username: u.username,
+        displayName: u.displayName || u.username,
+        avatar: normalizeAvatar(u.avatar, u.username),
+        city: u.city || '',
+        online: isOnline
+      });
+    }
+  }
+  matches.sort((a, b) => b.score - a.score);
+  const top = matches.slice(0, 12).map(({ score: _s, ...u }) => u);
+  return res.json({ ok: true, users: top });
+});
+
 // Public Member Profile & Wall Friend Request APIs
 app.get('/api/users/:username', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -2074,6 +2182,14 @@ app.post('/api/friends/request', (req, res) => {
   }
   if (!Array.isArray(target.incomingRequests)) target.incomingRequests = [];
   if (!target.incomingRequests.some((r) => r.username.toLowerCase() === viewerLower)) {
+    const quota = consumeDailyFriendReq(viewer);
+    if (!quota.ok) {
+      return res.status(429).json({
+        error: `আপনি আজকের সর্বোচ্চ ${MAX_DAILY_FRIEND_REQUESTS}টি ফ্রেন্ড রিকোয়েস্ট পাঠিয়ে ফেলেছেন। আগামীকাল আবার চেষ্টা করুন।`,
+        dailyRemaining: 0,
+        dailyLimit: MAX_DAILY_FRIEND_REQUESTS
+      });
+    }
     const reqObj = {
       username: viewer.username,
       displayName: viewer.displayName || viewer.username,
@@ -2091,7 +2207,8 @@ app.post('/api/friends/request', (req, res) => {
       text: `👤 ${viewer.displayName || viewer.username} (@${viewer.username}) আপনাকে ফ্রেন্ড রিকোয়েস্ট পাঠিয়েছে!`
     });
   }
-  return res.json({ ok: true, relation: 'outgoing' });
+  const curQuota = getDailyFriendReqStatus(viewer);
+  return res.json({ ok: true, relation: 'outgoing', dailyRemaining: curQuota.remaining, dailyLimit: curQuota.limit });
 });
 
 app.get('/api/notifications', (req, res) => {
@@ -2573,17 +2690,22 @@ io.on('connection', (socket) => {
         pSt.roomId = roomId; pSt.partnerId = socket.id;
         const uMe = !st.isGuest ? usersByUsername.get(st.usernameLower) : null;
         const uP = !pSt.isGuest ? usersByUsername.get(pSt.usernameLower) : null;
+        const alreadyFriends = Boolean(uMe && uP && areFriends(uMe, pSt.usernameLower));
         socket.emit('matched', {
           roomId,
-          partner: { isGuest: Boolean(pSt.isGuest), username: pSt.username || '', displayName: pSt.displayName, avatar: pSt.avatar, city: (uP && uP.city) || '' },
+          partner: alreadyFriends
+            ? { isGuest: false, revealed: true, username: pSt.username || '', displayName: pSt.displayName, avatar: pSt.avatar, city: (uP && uP.city) || '' }
+            : { isGuest: Boolean(pSt.isGuest), revealed: false, username: '', displayName: 'Stranger', avatar: 'boy', city: '' },
           commonInterests: bestCommon,
-          isFriendChat: false
+          isFriendChat: alreadyFriends
         });
         pSock.emit('matched', {
           roomId,
-          partner: { isGuest: Boolean(st.isGuest), username: st.username || '', displayName: st.displayName, avatar: st.avatar, city: (uMe && uMe.city) || '' },
+          partner: alreadyFriends
+            ? { isGuest: false, revealed: true, username: st.username || '', displayName: st.displayName, avatar: st.avatar, city: (uMe && uMe.city) || '' }
+            : { isGuest: Boolean(st.isGuest), revealed: false, username: '', displayName: 'Stranger', avatar: 'boy', city: '' },
           commonInterests: bestCommon,
-          isFriendChat: false
+          isFriendChat: alreadyFriends
         });
         broadcastChatStats();
         return;
@@ -2653,7 +2775,17 @@ io.on('connection', (socket) => {
       return;
     }
     if (pSock) {
-      pSock.emit('friend_request_received', { username: st.username, displayName: st.displayName, avatar: st.avatar });
+      const uMe = usersByUsername.get(st.usernameLower);
+      if (uMe && !areFriends(uMe, pSt.usernameLower)) {
+        const quota = consumeDailyFriendReq(uMe);
+        if (!quota.ok) {
+          socket.emit('chat_notice', { text: `আপনি আজকের সর্বোচ্চ ${MAX_DAILY_FRIEND_REQUESTS}টি ফ্রেন্ড রিকোয়েস্ট পাঠিয়ে ফেলেছেন। আগামীকাল আবার চেষ্টা করুন।` });
+          return;
+        }
+        saveUsersToDisk(false);
+      }
+      // Never leak identity before friend request is accepted in random chat!
+      pSock.emit('friend_request_received', { anonymous: true });
       socket.emit('friend_request_sent');
     }
   });
@@ -2667,8 +2799,14 @@ io.on('connection', (socket) => {
     addMutualFriends(st.usernameLower, pSt.usernameLower);
     const uMe = usersByUsername.get(st.usernameLower);
     const uPartner = usersByUsername.get(pSt.usernameLower);
-    socket.emit('friend_accepted', { friends: uMe ? uMe.friends : [] });
-    pSock.emit('friend_accepted', { friends: uPartner ? uPartner.friends : [] });
+    socket.emit('friend_accepted', {
+      friends: uMe ? uMe.friends : [],
+      partner: { isGuest: false, revealed: true, username: pSt.username, displayName: pSt.displayName, avatar: pSt.avatar, city: (uPartner && uPartner.city) || '' }
+    });
+    pSock.emit('friend_accepted', {
+      friends: uPartner ? uPartner.friends : [],
+      partner: { isGuest: false, revealed: true, username: st.username, displayName: st.displayName, avatar: st.avatar, city: (uMe && uMe.city) || '' }
+    });
   });
 
   socket.on('friend_request_decline', () => {
