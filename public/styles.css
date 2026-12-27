@@ -546,6 +546,7 @@ a:hover { text-decoration: underline; }
 .pub-prof-stats { display: flex; gap: 28px; padding: 10px 0 6px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); width: 100%; justify-content: center; }
 .pub-prof-stats strong { display: block; font-size: 1rem; color: var(--heading); }
 .pub-prof-stats span { font-size: 0.74rem; color: var(--muted); }
+.pub-prof-actions { display: flex; gap: 8px; width: 100%; margin-top: 4px; }
 .incoming-reqs { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .incoming-reqs-title { font-size: 0.78rem; font-weight: 700; color: var(--accent-text); text-transform: uppercase; letter-spacing: 0.04em; }
 .author-init {
@@ -762,6 +763,12 @@ a:hover { text-decoration: underline; }
   padding: 22px 18px;
   text-align: center;
 }
+.detail-story-surface.bg-emerald { background: linear-gradient(135deg, #065f46 0%, #059669 100%); color: #ffffff; }
+.detail-story-surface.bg-ocean   { background: linear-gradient(135deg, #0f766e 0%, #0284c7 100%); color: #ffffff; }
+.detail-story-surface.bg-indigo  { background: linear-gradient(135deg, #312e81 0%, #4f46e5 100%); color: #ffffff; }
+.detail-story-surface.bg-crimson { background: linear-gradient(135deg, #9f1239 0%, #e11d48 100%); color: #ffffff; }
+.detail-story-surface.bg-amber   { background: linear-gradient(135deg, #b45309 0%, #f59e0b 100%); color: #ffffff; }
+.detail-story-surface.bg-slate   { background: linear-gradient(135deg, #18181b 0%, #3f3f46 100%); color: #ffffff; }
 .detail-story-surface.colored-detail .detail-title,
 .detail-story-surface.colored-detail .detail-body {
   color: inherit;
@@ -1726,12 +1733,17 @@ body.in-chat-view .chat-shell {
 
 @media (max-width: 560px) {
   .topbar { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
-  .topbar-inner { height: 52px; padding: 0 12px 4px; gap: 6px; }
-  .brand-title { font-size: 0.98rem; }
-  .brand-logo { width: 27px; height: 27px; }
+  .topbar-inner { height: 52px; padding: 0 10px 4px; gap: 4px; max-width: 100%; overflow: hidden; }
+  .brand { min-width: 0; overflow: hidden; gap: 7px; }
+  .brand-copy { min-width: 0; overflow: hidden; }
+  .brand-title { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand-logo { width: 26px; height: 26px; flex-shrink: 0; }
   .btn-install span { display: none; }
-  .btn-install { width: 32px; padding: 0; justify-content: center; }
-  .header-actions { gap: 4px; }
+  .btn-install { width: 30px; height: 30px; padding: 0; justify-content: center; }
+  .icon-btn { width: 30px; height: 30px; }
+  .header-actions { gap: 3px; flex-shrink: 0; }
+  .user-chip { width: 32px; max-width: 32px; padding: 3px; justify-content: center; }
+  .user-chip-name { display: none; }
   .pwa-banner-inner { padding: 5px 10px; gap: 6px; }
   .pwa-banner-left strong { font-size: 0.75rem; }
   .pwa-banner-left span { display: block; font-size: 0.69rem; }
@@ -1751,7 +1763,8 @@ body.in-chat-view .chat-shell {
   /* Native 60fps Bottom-Sheet Modals */
   .modal-overlay { padding: 0; align-items: flex-end; animation: backdropFade 0.18s ease-out; }
   .modal-card {
-    max-width: 100%;
+    width: 100%;
+    max-width: 100% !important;
     max-height: calc(var(--vvh, 100dvh) - 10px);
     border-radius: 20px 20px 0 0;
     border-left: none;

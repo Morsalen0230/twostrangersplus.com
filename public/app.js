@@ -402,6 +402,7 @@
     pubProfBio: $('pubProfBio'),
     pubProfPosts: $('pubProfPosts'),
     pubProfFriends: $('pubProfFriends'),
+    pubProfMsgBtn: $('pubProfMsgBtn'),
     pubProfActionBtn: $('pubProfActionBtn'),
     friendInviteBar: $('friendInviteBar'),
     friendInviteText: $('friendInviteText'),
@@ -1644,7 +1645,13 @@
             } catch {}
           }
           hideModal(el.notifModal);
-          if (n.type === 'friend_request') {
+          if (n.type === 'dm' && n.fromUsername) {
+            openFriendDm({
+              username: n.fromUsername,
+              displayName: n.fromDisplayName || n.fromUsername,
+              avatar: n.fromAvatar || 'boy'
+            });
+          } else if (n.type === 'friend_request') {
             switchView('friends');
             switchProfileTab('friends');
           } else if (n.postId) {
@@ -1691,17 +1698,22 @@
   function updatePubProfActionBtn() {
     if (!el.pubProfActionBtn || !activePubProfile) return;
     el.pubProfActionBtn.disabled = false;
+    if (el.pubProfMsgBtn) {
+      el.pubProfMsgBtn.classList.toggle('hidden', activePubRelation === 'self');
+      el.pubProfMsgBtn.textContent = lang === 'bn' ? '💬 মেসেজ করুন' : '💬 Message';
+    }
     if (activePubRelation === 'self') {
       el.pubProfActionBtn.textContent = lang === 'bn' ? 'আমার প্রোফাইল দেখুন' : 'View My Profile';
     } else if (activePubRelation === 'friend') {
-      el.pubProfActionBtn.textContent = lang === 'bn' ? 'মেসেজ পাঠান' : 'Send Message';
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'বন্ধু ✓' : 'Friends ✓';
+      el.pubProfActionBtn.disabled = true;
     } else if (activePubRelation === 'outgoing') {
-      el.pubProfActionBtn.textContent = lang === 'bn' ? 'রিকোয়েস্ট পাঠানো হয়েছে ✓' : 'Friend Request Sent ✓';
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'রিকোয়েস্ট পাঠানো ✓' : 'Requested ✓';
       el.pubProfActionBtn.disabled = true;
     } else if (activePubRelation === 'incoming') {
-      el.pubProfActionBtn.textContent = lang === 'bn' ? 'ফ্রেন্ড রিকোয়েস্ট অ্যাকসেপ্ট করুন' : 'Accept Friend Request';
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'অ্যাকসেপ্ট করুন' : 'Accept Request';
     } else {
-      el.pubProfActionBtn.textContent = lang === 'bn' ? 'বন্ধু হওয়ার রিকোয়েস্ট পাঠান' : 'Send Friend Request';
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'বন্ধু করুন' : 'Add Friend';
     }
   }
 
@@ -1740,6 +1752,21 @@
       updatePubProfActionBtn();
       showModal(el.publicProfileModal);
     } catch {}
+  }
+
+  if (el.pubProfMsgBtn) {
+    el.pubProfMsgBtn.addEventListener('click', () => {
+      if (!activePubProfile) return;
+      if (!authToken || !currentUser) {
+        closePublicProfile();
+        openAuthModal('register');
+        showToast(lang === 'bn' ? 'মেসেজ পাঠাতে আগে একাউন্ট খুলুন বা লগইন করুন!' : 'Create an account or sign in to send a message!');
+        return;
+      }
+      const target = activePubProfile;
+      closePublicProfile();
+      openFriendDm(target);
+    });
   }
 
   if (el.pubProfActionBtn) {

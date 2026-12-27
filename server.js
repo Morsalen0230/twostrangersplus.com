@@ -265,12 +265,19 @@ function pushUserNotification(usernameLower, notif) {
   const user = usersByUsername.get(String(usernameLower).toLowerCase());
   if (!user) return;
   if (!Array.isArray(user.notifications)) user.notifications = [];
+  // Collapse unread DM notifications from the same sender so offline messages stay clean
+  if (notif.type === 'dm' && notif.fromUsername) {
+    const fl = String(notif.fromUsername).toLowerCase();
+    user.notifications = user.notifications.filter((n) => !(n && n.type === 'dm' && !n.read && String(n.fromUsername || '').toLowerCase() === fl));
+  }
   const item = {
     id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     type: notif.type || 'info',
     text: String(notif.text || '').slice(0, 180),
     postId: notif.postId || '',
     fromUsername: notif.fromUsername || '',
+    fromDisplayName: notif.fromDisplayName || '',
+    fromAvatar: notif.fromAvatar || '',
     read: false,
     createdAt: Date.now()
   };
@@ -1901,19 +1908,17 @@ app.get('/api/dm/:username', (req, res) => {
   const user = getUserByToken(extractBearer(req));
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   const targetLower = String(req.params.username || '').trim().toLowerCase();
-  if (!areFriends(user, targetLower)) {
-    return res.status(403).json({ error: 'শুধুমাত্র বন্ধুদের সাথে ডাইরেক্ট চ্যাট করা যাবে।' });
-  }
   const targetUser = usersByUsername.get(targetLower);
+  if (!targetUser || targetLower === user.username.toLowerCase()) {
+    return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+  }
   const key = dmPairKey(user.username, targetLower);
   const messages = dmsByPair.get(key) || [];
   const onlineSid = onlineByUser.get(targetLower);
   const isOnline = Boolean(onlineSid && io.sockets.sockets.has(onlineSid));
   return res.json({
     ok: true,
-    friend: targetUser
-      ? { username: targetUser.username, displayName: targetUser.displayName || targetUser.username, avatar: normalizeAvatar(targetUser.avatar, targetUser.username), online: isOnline }
-      : { username: targetLower, displayName: targetLower, avatar: normalizeAvatar('', targetLower), online: isOnline },
+    friend: { username: targetUser.username, displayName: targetUser.displayName || targetUser.username, avatar: normalizeAvatar(targetUser.avatar, targetUser.username), online: isOnline },
     messages: messages.slice(-80)
   });
 });
@@ -1923,8 +1928,9 @@ app.post('/api/dm/:username', (req, res) => {
   const user = getUserByToken(extractBearer(req));
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   const targetLower = String(req.params.username || '').trim().toLowerCase();
-  if (!areFriends(user, targetLower)) {
-    return res.status(403).json({ error: 'শুধুমাত্র বন্ধুদের সাথে ডাইরেক্ট চ্যাট করা যাবে।' });
+  const targetUser = usersByUsername.get(targetLower);
+  if (!targetUser || targetLower === user.username.toLowerCase()) {
+    return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
   }
   const text = String((req.body && req.body.text) || '').trim().slice(0, 800);
   if (!text) return res.status(400).json({ error: 'মেসেজ লিখুন।' });
@@ -1946,16 +1952,25 @@ app.post('/api/dm/:username', (req, res) => {
   dmsDirty = true;
   saveDmsToDisk(false);
 
+  const senderAvatar = normalizeAvatar(user.avatar, user.username);
   const targetSid = onlineByUser.get(targetLower);
   const targetSock = targetSid ? io.sockets.sockets.get(targetSid) : null;
   if (targetSock) {
     targetSock.emit('dm_receive', {
       from: user.username,
       fromDisplayName: user.displayName || user.username,
-      fromAvatar: normalizeAvatar(user.avatar, user.username),
+      fromAvatar: senderAvatar,
       message: msg
     });
   }
+  // Always save a Bell notification so offline/away recipients can tap it and jump straight into DM chat
+  pushUserNotification(targetLower, {
+    type: 'dm',
+    fromUsername: user.username,
+    fromDisplayName: user.displayName || user.username,
+    fromAvatar: senderAvatar,
+    text: `💬 ${user.displayName || user.username} আপনাকে মেসেজ পাঠিয়েছেন: "${text.slice(0, 52)}${text.length > 52 ? '…' : ''}"`
+  });
   return res.status(201).json({ ok: true, message: msg });
 });
 

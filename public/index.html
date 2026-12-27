@@ -61,7 +61,7 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="/styles.css?v=30" />
+  <link rel="stylesheet" href="/styles.css?v=31" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -844,7 +844,10 @@
           <div><strong id="pubProfPosts">0</strong><span>পোস্ট</span></div>
           <div><strong id="pubProfFriends">0</strong><span>বন্ধু</span></div>
         </div>
-        <button type="button" id="pubProfActionBtn" class="btn-primary" style="width:100%;">বন্ধু হওয়ার রিকোয়েস্ট পাঠান</button>
+        <div class="pub-prof-actions">
+          <button type="button" id="pubProfMsgBtn" class="btn-primary" style="flex:1;">💬 মেসেজ করুন</button>
+          <button type="button" id="pubProfActionBtn" class="btn-outline" style="flex:1;">বন্ধু করুন</button>
+        </div>
       </div>
     </div>
   </div>
@@ -852,6 +855,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=30"></script>
+  <script defer src="/app.js?v=31"></script>
 </body>
 </html>
