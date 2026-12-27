@@ -61,7 +61,7 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="/styles.css?v=29" />
+  <link rel="stylesheet" href="/styles.css?v=30" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -223,6 +223,13 @@
           </svg>
         </button>
         <button type="button" id="openAuthBtn" class="btn-outline sm" data-i18n="loginBtn">লগইন</button>
+        <button type="button" id="notifBtn" class="icon-btn notif-btn hidden" title="Notifications" aria-label="Notifications">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span id="notifBadge" class="notif-badge hidden">0</span>
+        </button>
         <button type="button" id="userChipBtn" class="user-chip hidden" title="Account">
           <span class="user-chip-av" id="userChipAvatar"></span>
           <span class="user-chip-name" id="userChipName">User</span>
@@ -440,8 +447,9 @@
         <button type="button" class="ptab-btn" data-ptab="settings" data-i18n="ptabSettings">সেটিংস</button>
       </div>
 
-      <!-- Sub-Tab 1: Friends List -->
+      <!-- Sub-Tab 1: Friends List & Incoming Requests -->
       <div id="ptabFriendsPane" class="ptab-pane">
+        <div id="incomingRequestsBox" class="incoming-reqs hidden"></div>
         <div id="friendsListBox" class="friends-list"></div>
         <div id="friendsEmptyBox" class="empty-state hidden">
           <p data-i18n="noFriendsYet">এখনো কোনো বন্ধু নেই—১-অন-১ চ্যাটে কথা বলে "বন্ধু করুন" বাটনে ক্লিক করুন!</p>
@@ -803,9 +811,47 @@
     </div>
   </div>
 
+  <!-- NOTIFICATIONS MODAL (Comments 1+, Reactions 5+, Friend Requests) -->
+  <div id="notifModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="notifModalTitle">
+    <div class="modal-card" style="max-width:430px;">
+      <div class="modal-head">
+        <h2 id="notifModalTitle">নোটিফিকেশন</h2>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" id="markAllReadBtn" class="btn-ghost" style="font-size:0.75rem;padding:0 8px;">সব পড়া হয়েছে</button>
+          <button type="button" class="modal-close" id="closeNotifModalBtn" aria-label="Close">&times;</button>
+        </div>
+      </div>
+      <div class="modal-body" id="notifListBody" style="gap:8px;min-height:140px;">
+        <p class="safety-note" style="text-align:center;padding:24px 0;">এখনো কোনো নোটিফিকেশন নেই।</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- PUBLIC MEMBER PROFILE MODAL (Click any registered author's name/avatar) -->
+  <div id="publicProfileModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pubProfName">
+    <div class="modal-card" style="max-width:390px;">
+      <div class="modal-head">
+        <h2>প্রোফাইল</h2>
+        <button type="button" class="modal-close" id="closePubProfBtn" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body pub-prof-body">
+        <div class="pub-prof-av" id="pubProfAvatar"></div>
+        <div class="pub-prof-name" id="pubProfName">—</div>
+        <div class="pub-prof-handle" id="pubProfHandle">@user</div>
+        <div class="pub-prof-meta" id="pubProfMeta"></div>
+        <p class="pub-prof-bio hidden" id="pubProfBio"></p>
+        <div class="pub-prof-stats">
+          <div><strong id="pubProfPosts">0</strong><span>পোস্ট</span></div>
+          <div><strong id="pubProfFriends">0</strong><span>বন্ধু</span></div>
+        </div>
+        <button type="button" id="pubProfActionBtn" class="btn-primary" style="width:100%;">বন্ধু হওয়ার রিকোয়েস্ট পাঠান</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=29"></script>
+  <script defer src="/app.js?v=30"></script>
 </body>
 </html>

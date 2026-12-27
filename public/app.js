@@ -305,6 +305,12 @@
     okIosModalBtn: $('okIosModalBtn'),
 
     openAuthBtn: $('openAuthBtn'),
+    notifBtn: $('notifBtn'),
+    notifBadge: $('notifBadge'),
+    notifModal: $('notifModal'),
+    closeNotifModalBtn: $('closeNotifModalBtn'),
+    markAllReadBtn: $('markAllReadBtn'),
+    notifListBody: $('notifListBody'),
     userChipBtn: $('userChipBtn'),
     userChipAvatar: $('userChipAvatar'),
     userChipName: $('userChipName'),
@@ -385,7 +391,18 @@
     confirmUnfriendBtn: $('confirmUnfriendBtn'),
     logoutBtn: $('logoutBtn'),
     friendsListBox: $('friendsListBox'),
+    incomingRequestsBox: $('incomingRequestsBox'),
     friendsEmptyBox: $('friendsEmptyBox'),
+    publicProfileModal: $('publicProfileModal'),
+    closePubProfBtn: $('closePubProfBtn'),
+    pubProfAvatar: $('pubProfAvatar'),
+    pubProfName: $('pubProfName'),
+    pubProfHandle: $('pubProfHandle'),
+    pubProfMeta: $('pubProfMeta'),
+    pubProfBio: $('pubProfBio'),
+    pubProfPosts: $('pubProfPosts'),
+    pubProfFriends: $('pubProfFriends'),
+    pubProfActionBtn: $('pubProfActionBtn'),
     friendInviteBar: $('friendInviteBar'),
     friendInviteText: $('friendInviteText'),
     declineInviteBtn: $('declineInviteBtn'),
@@ -515,7 +532,7 @@
   });
 
   function syncModalScrollLock() {
-    const anyOpen = [el.writeModal, el.detailModal, el.storyModal, el.authModal, el.iosInstallModal, el.unfriendModal]
+    const anyOpen = [el.writeModal, el.detailModal, el.storyModal, el.authModal, el.iosInstallModal, el.unfriendModal, el.publicProfileModal, el.notifModal]
       .some((m) => m && !m.classList.contains('hidden'));
     document.body.classList.toggle('modal-open', anyOpen);
   }
@@ -692,16 +709,34 @@
     top.className = 'card-top';
 
     const authorLine = document.createElement('div');
-    authorLine.className = 'card-author-line';
+    const isMemberPost = Boolean(post.isVerifiedAuthor && post.authorUsername);
+    authorLine.className = `card-author-line${isMemberPost ? ' is-clickable' : ''}`;
     const rawAuthorName = post.authorTag || 'নামহীন';
     const initBadge = document.createElement('span');
-    initBadge.className = `author-init av-tone-${post.category || 'secret'}`;
-    initBadge.textContent = Array.from(rawAuthorName.trim())[0] || 'ন';
+    if (isMemberPost) {
+      initBadge.className = 'author-init is-member-av';
+      initBadge.innerHTML = avatarSvg(post.authorAvatar || 'boy');
+    } else {
+      initBadge.className = `author-init av-tone-${post.category || 'secret'}`;
+      initBadge.textContent = Array.from(rawAuthorName.trim())[0] || 'ন';
+    }
     const authorStack = document.createElement('div');
     authorStack.className = 'card-author-stack';
     const author = document.createElement('span');
     author.className = 'card-author';
     author.textContent = rawAuthorName;
+    if (isMemberPost) {
+      const vdot = document.createElement('span');
+      vdot.className = 'member-vdot';
+      vdot.title = lang === 'bn' ? 'প্রোফাইল দেখুন ও বন্ধু করুন' : 'View profile & add friend';
+      vdot.textContent = '✓';
+      author.appendChild(vdot);
+      authorLine.title = lang === 'bn' ? 'প্রোফাইল দেখুন' : 'View profile';
+      authorLine.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openPublicProfile(post.authorUsername);
+      });
+    }
     const time = document.createElement('span');
     time.className = 'card-time';
     time.textContent = formatRelativeTime(post.createdAt);
@@ -1457,10 +1492,21 @@
     });
   }
 
+  function updateNotifBadge(count) {
+    const n = Math.max(0, Number(count) || 0);
+    if (el.notifBadge) {
+      el.notifBadge.textContent = n > 99 ? '99+' : String(n);
+      el.notifBadge.classList.toggle('hidden', n === 0);
+    }
+  }
+
   function renderAuthState() {
     const loggedIn = Boolean(currentUser && authToken);
     if (el.openAuthBtn) el.openAuthBtn.classList.toggle('hidden', loggedIn);
+    if (el.notifBtn) el.notifBtn.classList.toggle('hidden', !loggedIn);
     if (el.userChipBtn) el.userChipBtn.classList.toggle('hidden', !loggedIn);
+    if (!loggedIn) updateNotifBadge(0);
+    else updateNotifBadge(currentUser.unreadNotifs || 0);
     if (el.chatAuthGate) el.chatAuthGate.classList.add('hidden');
     if (el.chatMemberBox) el.chatMemberBox.classList.remove('hidden');
     if (el.friendsAuthGate) el.friendsAuthGate.classList.toggle('hidden', loggedIn);
@@ -1492,12 +1538,14 @@
         el.profileBioText.classList.toggle('hidden', !currentUser.bio);
       }
       const fCount = (currentUser.friends || []).length;
+      const reqCount = (currentUser.incomingRequests || []).length;
       if (el.profileStatFriends) el.profileStatFriends.textContent = String(fCount);
       if (el.profileStatPosts) el.profileStatPosts.textContent = String(myPostsCache.length);
       if (el.profileStatSupport) el.profileStatSupport.textContent = String(myPostsTotalSupport);
       if (el.navFriendsCount) {
-        el.navFriendsCount.textContent = String(fCount);
-        el.navFriendsCount.classList.toggle('hidden', fCount === 0);
+        const badgeTotal = reqCount > 0 ? reqCount : fCount;
+        el.navFriendsCount.textContent = String(badgeTotal);
+        el.navFriendsCount.classList.toggle('hidden', badgeTotal === 0);
       }
       // Sync edit profile form inputs
       editProfileAvatar = currentUser.avatar || 'boy';
@@ -1551,11 +1599,251 @@
     });
   }
 
+  async function openNotifModal() {
+    if (!authToken || !currentUser) return;
+    showModal(el.notifModal);
+    if (el.notifListBody) {
+      el.notifListBody.innerHTML = `<p class="safety-note" style="text-align:center;padding:20px 0;">${lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}</p>`;
+    }
+    try {
+      const res = await fetch('/api/notifications', {
+        headers: { Authorization: `Bearer ${authToken}` },
+        cache: 'no-store'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      const list = Array.isArray(data.notifications) ? data.notifications : [];
+      if (currentUser) currentUser.unreadNotifs = data.unreadCount || 0;
+      updateNotifBadge(data.unreadCount || 0);
+      if (!el.notifListBody) return;
+      el.notifListBody.innerHTML = '';
+      if (!list.length) {
+        el.notifListBody.innerHTML = `<p class="safety-note" style="text-align:center;padding:24px 0;">${lang === 'bn' ? 'এখনো কোনো নোটিফিকেশন নেই।' : 'No notifications yet.'}</p>`;
+        return;
+      }
+      list.forEach((n) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = `notif-item${n.read ? '' : ' unread'}`;
+        item.innerHTML = `<span class="notif-item-text">${escHtml(n.text)}</span><span class="notif-item-time">${escHtml(formatRelativeTime(n.createdAt))}</span>`;
+        item.addEventListener('click', async () => {
+          if (!n.read) {
+            n.read = true;
+            item.classList.remove('unread');
+            try {
+              const r = await fetch('/api/notifications/read', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+                body: JSON.stringify({ id: n.id })
+              });
+              const d = await r.json();
+              if (d && d.ok) {
+                if (currentUser) currentUser.unreadNotifs = d.unreadCount || 0;
+                updateNotifBadge(d.unreadCount || 0);
+              }
+            } catch {}
+          }
+          hideModal(el.notifModal);
+          if (n.type === 'friend_request') {
+            switchView('friends');
+            switchProfileTab('friends');
+          } else if (n.postId) {
+            switchView('wall');
+            openPostDetail(n.postId);
+          }
+        });
+        el.notifListBody.appendChild(item);
+      });
+    } catch {}
+  }
+
+  if (el.notifBtn) el.notifBtn.addEventListener('click', openNotifModal);
+  if (el.closeNotifModalBtn) el.closeNotifModalBtn.addEventListener('click', () => hideModal(el.notifModal));
+  if (el.notifModal) el.notifModal.addEventListener('click', (e) => { if (e.target === el.notifModal) hideModal(el.notifModal); });
+  if (el.markAllReadBtn) {
+    el.markAllReadBtn.addEventListener('click', async () => {
+      if (!authToken) return;
+      try {
+        await fetch('/api/notifications/read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({})
+        });
+        if (currentUser) currentUser.unreadNotifs = 0;
+        updateNotifBadge(0);
+        if (el.notifListBody) el.notifListBody.querySelectorAll('.notif-item.unread').forEach((x) => x.classList.remove('unread'));
+      } catch {}
+    });
+  }
+
+  let activePubProfile = null;
+  let activePubRelation = 'none';
+
+  function closePublicProfile() {
+    hideModal(el.publicProfileModal);
+    activePubProfile = null;
+  }
+  if (el.closePubProfBtn) el.closePubProfBtn.addEventListener('click', closePublicProfile);
+  if (el.publicProfileModal) {
+    el.publicProfileModal.addEventListener('click', (e) => { if (e.target === el.publicProfileModal) closePublicProfile(); });
+  }
+
+  function updatePubProfActionBtn() {
+    if (!el.pubProfActionBtn || !activePubProfile) return;
+    el.pubProfActionBtn.disabled = false;
+    if (activePubRelation === 'self') {
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'আমার প্রোফাইল দেখুন' : 'View My Profile';
+    } else if (activePubRelation === 'friend') {
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'মেসেজ পাঠান' : 'Send Message';
+    } else if (activePubRelation === 'outgoing') {
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'রিকোয়েস্ট পাঠানো হয়েছে ✓' : 'Friend Request Sent ✓';
+      el.pubProfActionBtn.disabled = true;
+    } else if (activePubRelation === 'incoming') {
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'ফ্রেন্ড রিকোয়েস্ট অ্যাকসেপ্ট করুন' : 'Accept Friend Request';
+    } else {
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'বন্ধু হওয়ার রিকোয়েস্ট পাঠান' : 'Send Friend Request';
+    }
+  }
+
+  async function openPublicProfile(username) {
+    if (!username) return;
+    try {
+      const headers = {};
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+      const res = await fetch(`/api/users/${encodeURIComponent(username)}`, { headers, cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.profile) {
+        showToast(lang === 'bn' ? 'এই প্রোফাইলটি পাওয়া যায়নি।' : 'Profile not found.');
+        return;
+      }
+      const p = data.profile;
+      activePubProfile = p;
+      activePubRelation = data.relation || 'none';
+      if (el.pubProfAvatar) el.pubProfAvatar.innerHTML = avatarSvg(p.avatar);
+      if (el.pubProfName) el.pubProfName.textContent = p.displayName || p.username;
+      if (el.pubProfHandle) el.pubProfHandle.textContent = `@${p.username}`;
+      if (el.pubProfMeta) {
+        const parts = [`<span class="${p.online ? 'dot-on' : 'dot-off'}"></span>${p.online ? (lang === 'bn' ? 'এখন অনলাইন' : 'Online now') : (lang === 'bn' ? 'অফলাইন' : 'Offline')}`];
+        if (p.city) parts.push(escHtml(p.city));
+        if (p.birthYear) {
+          const age = Math.max(18, new Date().getFullYear() - Number(p.birthYear));
+          parts.push(lang === 'bn' ? `বয়স ${age}` : `Age ${age}`);
+        }
+        el.pubProfMeta.innerHTML = parts.join(' · ');
+      }
+      if (el.pubProfBio) {
+        el.pubProfBio.textContent = p.bio || '';
+        el.pubProfBio.classList.toggle('hidden', !p.bio);
+      }
+      if (el.pubProfPosts) el.pubProfPosts.textContent = String(p.postsCount || 0);
+      if (el.pubProfFriends) el.pubProfFriends.textContent = String(p.friendsCount || 0);
+      updatePubProfActionBtn();
+      showModal(el.publicProfileModal);
+    } catch {}
+  }
+
+  if (el.pubProfActionBtn) {
+    el.pubProfActionBtn.addEventListener('click', async () => {
+      if (!activePubProfile) return;
+      // Guest trying to send friend request -> prompt Account Creation!
+      if (!authToken || !currentUser) {
+        closePublicProfile();
+        openAuthModal('register');
+        showToast(lang === 'bn' ? 'বন্ধু রিকোয়েস্ট পাঠাতে আগে একাউন্ট খুলুন বা লগইন করুন!' : 'Create an account or sign in to send a friend request!');
+        return;
+      }
+      if (activePubRelation === 'self') {
+        closePublicProfile();
+        switchView('friends');
+        return;
+      }
+      if (activePubRelation === 'friend') {
+        const target = activePubProfile;
+        closePublicProfile();
+        openFriendDm(target);
+        return;
+      }
+      el.pubProfActionBtn.disabled = true;
+      try {
+        const res = await fetch('/api/friends/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({ username: activePubProfile.username })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          activePubRelation = data.relation || 'outgoing';
+          if (data.user) { currentUser = data.user; renderAuthState(); }
+          playUiSound('react');
+          updatePubProfActionBtn();
+          showToast(activePubRelation === 'friend'
+            ? (lang === 'bn' ? 'আপনারা এখন বন্ধু!' : 'You are now friends!')
+            : (lang === 'bn' ? 'ফ্রেন্ড রিকোয়েস্ট পাঠানো হয়েছে!' : 'Friend request sent!'));
+        } else {
+          el.pubProfActionBtn.disabled = false;
+          showToast((data && data.error) || 'Failed');
+        }
+      } catch {
+        el.pubProfActionBtn.disabled = false;
+      }
+    });
+  }
+
   function renderFriendsList() {
     if (!el.friendsListBox || !currentUser) return;
+    // Render incoming friend requests at top of Friends pane
+    const reqs = Array.isArray(currentUser.incomingRequests) ? currentUser.incomingRequests : [];
+    if (el.incomingRequestsBox) {
+      el.incomingRequestsBox.innerHTML = '';
+      el.incomingRequestsBox.classList.toggle('hidden', reqs.length === 0);
+      if (reqs.length > 0) {
+        const hdr = document.createElement('div');
+        hdr.className = 'incoming-reqs-title';
+        hdr.textContent = lang === 'bn' ? `ফ্রেন্ড রিকোয়েস্ট (${reqs.length})` : `Friend Requests (${reqs.length})`;
+        el.incomingRequestsBox.appendChild(hdr);
+        reqs.forEach((rq) => {
+          const rRow = document.createElement('div');
+          rRow.className = 'friend-row';
+          rRow.innerHTML = `
+            <div class="friend-left">
+              <div class="friend-av">${avatarSvg(rq.avatar)}</div>
+              <div>
+                <div class="friend-name">${escHtml(rq.displayName || rq.username)}</div>
+                <div class="friend-status">@${escHtml(rq.username)} · ${lang === 'bn' ? 'বন্ধু হতে চায়' : 'wants to be friends'}</div>
+              </div>
+            </div>
+            <div class="friend-btns">
+              <button type="button" class="btn-primary sm" data-act="acc">${lang === 'bn' ? 'অ্যাকসেপ্ট' : 'Accept'}</button>
+              <button type="button" class="btn-ghost" data-act="dec">&times;</button>
+            </div>`;
+          const respondReq = async (accept) => {
+            try {
+              const res = await fetch('/api/friends/respond', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+                body: JSON.stringify({ username: rq.username, accept })
+              });
+              const data = await res.json();
+              if (res.ok && data.ok && data.user) {
+                currentUser = data.user;
+                playUiSound('react');
+                renderAuthState();
+                showToast(accept
+                  ? (lang === 'bn' ? `${rq.displayName || rq.username} এখন আপনার বন্ধু!` : `${rq.displayName || rq.username} is now your friend!`)
+                  : (lang === 'bn' ? 'রিকোয়েস্ট বাতিল করা হয়েছে।' : 'Request declined.'));
+              }
+            } catch {}
+          };
+          rRow.querySelector('[data-act="acc"]').onclick = () => respondReq(true);
+          rRow.querySelector('[data-act="dec"]').onclick = () => respondReq(false);
+          el.incomingRequestsBox.appendChild(rRow);
+        });
+      }
+    }
+
     const list = Array.isArray(currentUser.friends) ? currentUser.friends : [];
     el.friendsListBox.innerHTML = '';
-    if (el.friendsEmptyBox) el.friendsEmptyBox.classList.toggle('hidden', list.length > 0);
+    if (el.friendsEmptyBox) el.friendsEmptyBox.classList.toggle('hidden', list.length > 0 || reqs.length > 0);
     list.forEach((f) => {
       const isOn = onlineFriends.has(f.username.toLowerCase());
       const row = document.createElement('div');
@@ -2075,6 +2363,24 @@
     setChatControls();
   });
   socket.on('chat_notice', (d = {}) => { if (d.text) appendChatSys(d.text); });
+  socket.on('user_notification', (d = {}) => {
+    if (!currentUser || !d || !d.notification) return;
+    currentUser.unreadNotifs = Number(d.unreadCount) || ((currentUser.unreadNotifs || 0) + 1);
+    updateNotifBadge(currentUser.unreadNotifs);
+    playUiSound('react');
+  });
+  socket.on('wall_friend_request', (d = {}) => {
+    if (!d || !d.request || !currentUser) return;
+    if (!Array.isArray(currentUser.incomingRequests)) currentUser.incomingRequests = [];
+    if (!currentUser.incomingRequests.some((r) => r.username.toLowerCase() === d.request.username.toLowerCase())) {
+      currentUser.incomingRequests.unshift(d.request);
+      renderAuthState();
+      playUiSound('msg');
+      showToast(lang === 'bn'
+        ? `${d.request.displayName || d.request.username} আপনাকে ফ্রেন্ড রিকোয়েস্ট পাঠিয়েছে!`
+        : `${d.request.displayName || d.request.username} sent you a friend request!`);
+    }
+  });
   socket.on('friend_request_sent', () => appendChatSys('ফ্রেন্ড রিকোয়েস্ট পাঠানো হয়েছে!'));
   socket.on('friend_request_received', (d = {}) => {
     if (!el.chatMessages) return;
@@ -2562,8 +2868,10 @@
       if (!activeDetailPost) return;
       if (el.commentErrorMsg) el.commentErrorMsg.classList.add('hidden');
       try {
+        const commentHeaders = { 'Content-Type': 'application/json' };
+        if (authToken) commentHeaders.Authorization = `Bearer ${authToken}`;
         const res = await fetch(`/api/posts/${encodeURIComponent(activeDetailPost.id)}/comments`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: commentHeaders,
           body: JSON.stringify({
             body: el.commentBodyInput.value.trim(),
             authorTag: el.commentAuthorInput.value.trim(),
@@ -2614,7 +2922,7 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeWrite(); closeDetailModal(); closeStory(); closeAuthModal(); hideModal(el.iosInstallModal); closeUnfriendModal(); }
+    if (e.key === 'Escape') { closeWrite(); closeDetailModal(); closeStory(); closeAuthModal(); hideModal(el.iosInstallModal); closeUnfriendModal(); closePublicProfile(); hideModal(el.notifModal); }
   });
 
   // Mobile virtual keyboard handler: keeps topbar/chat header pinned & hides bottom nav while typing

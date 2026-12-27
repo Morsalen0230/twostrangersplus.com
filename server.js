@@ -244,6 +244,7 @@ function sanitizeFriends(raw, selfUsernameLower = '') {
 }
 
 function toPublicUser(u) {
+  const notifs = Array.isArray(u.notifications) ? u.notifications : [];
   return {
     username: u.username,
     email: u.email || '',
@@ -253,8 +254,36 @@ function toPublicUser(u) {
     birthYear: u.birthYear || null,
     avatar: normalizeAvatar(u.avatar, u.username),
     friends: Array.isArray(u.friends) ? u.friends : [],
+    incomingRequests: Array.isArray(u.incomingRequests) ? u.incomingRequests : [],
+    unreadNotifs: notifs.filter((n) => n && !n.read).length,
     createdAt: u.createdAt
   };
+}
+
+function pushUserNotification(usernameLower, notif) {
+  if (!usernameLower) return;
+  const user = usersByUsername.get(String(usernameLower).toLowerCase());
+  if (!user) return;
+  if (!Array.isArray(user.notifications)) user.notifications = [];
+  const item = {
+    id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+    type: notif.type || 'info',
+    text: String(notif.text || '').slice(0, 180),
+    postId: notif.postId || '',
+    fromUsername: notif.fromUsername || '',
+    read: false,
+    createdAt: Date.now()
+  };
+  user.notifications.unshift(item);
+  if (user.notifications.length > 50) user.notifications.length = 50;
+  saveUsersToDisk(false);
+  const sid = onlineByUser.get(user.username.toLowerCase());
+  if (sid && io.sockets.sockets.has(sid)) {
+    io.to(sid).emit('user_notification', {
+      notification: item,
+      unreadCount: user.notifications.filter((n) => n && !n.read).length
+    });
+  }
 }
 
 try {
@@ -880,10 +909,10 @@ function checkRateLimit(bucketKey, maxHits, windowMs) {
 }
 
 const BLOCKED_TEXT_RE = /\b(csam|child\s*porn|rape\s*you|kill\s*yourself|kys)\b/i;
-const AUTO_HOLD_LATIN_RE = /\b(bal|baal|baler|baaler|balta|baler\s*jinis|sauwa|shauwa|sauwar|sauawr|shauwar|shauawr|sawa|shawa|sawar|shawar|sawaa|shauya|sauya|mang|maang|manger|magi|maagi|magir|khanki|khankir|kanki|cuda|cudi|coda|codi|cud|cudai|cudbo|cudacudi|codacodi|chuda|chudi|choda|chodo|chud|chudai|chudbo|chudachudi|chodachodi|madarcod|madarchod|madarchud|madarcud|banchod|bainchod|bainchud|baincud|bokachoda|bokachuda|bokacoda|voda|vodar|boda|bodar|bhoda|gud|guder|dhon|dhoner|nunu|bara|barar|kuttar|haramjada|randi|rendi|besha|beshya|nangta|nengta|lengta|dudh|dudher|choti|sex|sexy|sexx|sexchat|sext|sexting|nude|nudes|naked|horny|erotic|erotica|porn|porno|xxx|boob|boobs|tits|titty|nipple|nipples|dick|cock|pussy|vagina|penis|clit|anal|oral|blowjob|handjob|titjob|cum|cumming|orgasm|masturbat\w*|fap|fapping|fuck|fucked|fucking|fucker|bitch|slut|whore|asshole|condom|fwb|hookup|threesome|bdsm|fetish|milf|hentai|onlyfans|camgirl|panty|panties|lingerie|dirty\s*talk|suck\s*me|lick\s*me)\b/i;
+const AUTO_HOLD_LATIN_RE = /\b(bal|baal|baler|baaler|balta|baler\s*jinis|sauwa|shauwa|sauwar|sauawr|shauwar|shauawr|sawa|shawa|sawar|shawar|sawaa|shauya|sauya|mang|maang|manger|magi|maagi|magir|khanki|khankir|kanki|cuda|cudi|coda|codi|cud|cudai|cudbo|cudacudi|codacodi|chuda|chudi|choda|chodo|chud|chudai|chudbo|chudachudi|chodachodi|madarcod|madarchod|madarchud|madarcud|banchod|bainchod|bainchud|baincud|bokachoda|bokachuda|bokacoda|voda|vodar|boda|bodar|bhoda|gud|guder|dhon|dhoner|nunu|bara|barar|kuttar|haramjada|randi|rendi|besha|beshya|nangta|nengta|lengta|dudh|dudher|choti|sx|sex|sexy|sexx|sexchat|sext|sexting|nude|nudes|naked|horny|erotic|erotica|porn|porno|xxx|boob|boobs|tits|titty|nipple|nipples|dick|cock|pussy|vagina|penis|clit|anal|oral|blowjob|handjob|titjob|cum|cumming|orgasm|masturbat\w*|fap|fapping|fuck|fucked|fucking|fucker|bitch|slut|whore|asshole|condom|fwb|hookup|threesome|bdsm|fetish|milf|hentai|onlyfans|camgirl|panty|panties|lingerie|dirty\s*talk|suck\s*me|lick\s*me)\b/i;
 const AUTO_HOLD_BANGLA_RE = /(?:^|[\s.,!?;:()'"“”‘’\-—/|])(বাল|বালের|বালটা|সাওয়া|শাওয়া|সাওয়ার|শাওয়ার|মাং|মাঙ|মাগি|মাগী|মাগির|মাগীর|খানকি|খানকী|খানকির|খানকীর|চুদা|চুদি|চোদা|চোদি|চুদতে|চুদবো|চুদাচুদি|চোদাচুদি|মাদারচোদ|বাইনচোদ|বোকাচোদা|ধন|ধনের|নুনু|গুদ|গুদের|ভোদা|ভোদার|বাঁড়া|বাড়া|বাড়ার|রান্ডি|রেন্ডি|বেশ্যা|পতিতা|নটি|ন্যাংটা|লেংটা|উলঙ্গ|সেক্স|সেক্সি|সেক্সচ্যাট|নগ্ন|হর্নি|পর্ন|পর্ণ|চটি|কন্ডম|যৌন|যৌনতা|সঙ্গম|হস্তমৈথুন|বীর্য|লিঙ্গ|যোনি|স্তন|কামুক|উত্তেজক|দুধ\s*টিপা|শারীরিক\s*সম্পর্ক)(?=$|[\s.,!?;:()'"“”‘’\-—/|])/;
 const AUTO_HOLD_OBFUSCATED_RE = /\b(s[*._@$3!]{1,3}x|f[*._@$u!]{1,3}c?k|p[*._@$0o!]{1,2}rn|n[*._@$u!]{1,2}des?|b[*._@$0o!]{1,3}bs?|c[*._@$u!]{1,2}d[ai]|m[*._@$a!]{1,2}gi)\b/i;
-const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|free\s*mind|open\s*mind(?:ed)?|dirty\s*(?:chat|talk|fun)|adult\s*(?:chat|fun)|hot\s*(?:girl|boy|chat|call)|video\s*call|vc\s*kor|room\s*date|real\s*meet|night\s*fun|paid\s*(?:fun|service|vc)|sugar\s*(?:daddy|baby|mommy)|need\s+(?:a\s+)?(?:18\+?\s*)?gir[ls]{1,3}|looking\s+for\s+(?:a\s+)?(?:18\+?\s*)?gir[ls]{1,3}|telegram|whatsapp|snapchat|imo\s*id|inbox\s*(?:me|koro)|dm\s*(?:me|koro))/i;
+const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|dirty\s*(?:chat|talk|fun)|adult\s*(?:chat|fun)|hot\s*(?:girl|boy|chat|call)|video\s*call|vc\s*kor|room\s*date|real\s*meet|night\s*fun|paid\s*(?:fun|service|vc)|sugar\s*(?:daddy|baby|mommy)|need\s+(?:a\s+)?(?:18\+?\s*)?gir[ls]{1,3}|looking\s+for\s+(?:a\s+)?(?:18\+?\s*)?gir[ls]{1,3})/i;
 const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
 const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
 
@@ -920,6 +949,8 @@ function computeTrendingScore(p) {
 }
 
 function toPublicPost(p, includeComments = false) {
+  const ownerLower = p.isVerifiedAuthor && p.ownerUsername ? String(p.ownerUsername).toLowerCase() : '';
+  const ownerUser = ownerLower ? usersByUsername.get(ownerLower) : null;
   const base = {
     id: p.id,
     category: p.category,
@@ -927,7 +958,9 @@ function toPublicPost(p, includeComments = false) {
     title: p.title || '',
     body: p.body,
     authorTag: p.authorTag || 'নামহীন',
-    isVerifiedAuthor: Boolean(p.isVerifiedAuthor),
+    isVerifiedAuthor: Boolean(ownerUser),
+    authorUsername: ownerUser ? ownerUser.username : '',
+    authorAvatar: ownerUser ? normalizeAvatar(ownerUser.avatar, ownerUser.username) : '',
     pinned: Boolean(p.pinned),
     reactions: {
       heart: Number(p.reactions && p.reactions.heart) || 0,
@@ -1204,6 +1237,23 @@ app.post('/api/posts/:id/react', (req, res) => {
   if (!post.reactions) post.reactions = { heart: 0, hug: 0, insight: 0, wow: 0 };
   post.reactions[type] = Math.max(0, (Number(post.reactions[type]) || 0) + delta);
   postsDirty = true;
+  // Notify registered post owner once total reactions hit 5+ (and milestones 10, 25, 50, 100...)
+  if (delta > 0 && post.ownerUsername) {
+    const r = post.reactions;
+    const totalReacts = (r.heart || 0) + (r.hug || 0) + (r.insight || 0) + (r.wow || 0);
+    const milestones = [5, 10, 25, 50, 100, 250, 500, 1000];
+    const lastMs = Number(post.lastNotifiedReactMilestone) || 0;
+    const hit = milestones.find((m) => totalReacts >= m && m > lastMs);
+    if (hit) {
+      post.lastNotifiedReactMilestone = hit;
+      const snippet = (post.title || post.body || '').slice(0, 42);
+      pushUserNotification(post.ownerUsername, {
+        type: 'reaction',
+        postId: post.id,
+        text: `❤️ আপনার পোস্টে ${totalReacts} জন রিঅ্যাকশন দিয়েছেন${snippet ? ` — "${snippet}…"` : '!'}`
+      });
+    }
+  }
   io.emit('post_reacted', { id: post.id, reactions: post.reactions });
   return res.json({ ok: true, reactions: post.reactions });
 });
@@ -1267,6 +1317,19 @@ app.post('/api/posts/:id/comments', (req, res) => {
     createdAt: comment.createdAt
   };
   io.emit('post_commented', { postId: post.id, comment: publicComment, commentCount: post.comments.length });
+  // Notify registered post owner on every comment (minimum 1 comment!)
+  if (post.ownerUsername) {
+    const commenter = getUserByToken(extractBearer(req));
+    const isSelfComment = commenter && commenter.username.toLowerCase() === post.ownerUsername.toLowerCase();
+    if (!isSelfComment) {
+      const cSnippet = comment.body.slice(0, 52);
+      pushUserNotification(post.ownerUsername, {
+        type: 'comment',
+        postId: post.id,
+        text: `💬 ${comment.authorTag} আপনার পোস্টে পরামর্শ দিয়েছেন: "${cSnippet}${comment.body.length > 52 ? '…' : ''}"`
+      });
+    }
+  }
   return res.status(201).json({
     ok: true,
     comment: publicComment,
@@ -1704,6 +1767,135 @@ app.delete('/api/posts/:id', (req, res) => {
 });
 
 // Persistent Friend Direct Message (DM) REST API
+// Public Member Profile & Wall Friend Request APIs
+app.get('/api/users/:username', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const targetLower = String(req.params.username || '').trim().toLowerCase();
+  const target = usersByUsername.get(targetLower);
+  if (!target) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+
+  const viewer = getUserByToken(extractBearer(req));
+  const viewerLower = viewer ? viewer.username.toLowerCase() : '';
+  let relation = 'none';
+  if (viewer) {
+    if (viewerLower === targetLower) relation = 'self';
+    else if (areFriends(viewer, targetLower)) relation = 'friend';
+    else if (Array.isArray(target.incomingRequests) && target.incomingRequests.some((r) => r.username.toLowerCase() === viewerLower)) relation = 'outgoing';
+    else if (Array.isArray(viewer.incomingRequests) && viewer.incomingRequests.some((r) => r.username.toLowerCase() === targetLower)) relation = 'incoming';
+  }
+  const sid = onlineByUser.get(targetLower);
+  const online = Boolean(sid && io.sockets.sockets.has(sid));
+  const postsCount = posts.filter((p) => p.ownerUsername === targetLower && isPostPublic(p)).length;
+
+  return res.json({
+    ok: true,
+    relation,
+    profile: {
+      username: target.username,
+      displayName: target.displayName || target.username,
+      avatar: normalizeAvatar(target.avatar, target.username),
+      city: target.city || '',
+      birthYear: target.birthYear || null,
+      bio: target.bio || '',
+      online,
+      postsCount,
+      friendsCount: Array.isArray(target.friends) ? target.friends.length : 0,
+      createdAt: target.createdAt || 0
+    }
+  });
+});
+
+app.post('/api/friends/request', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const viewer = getUserByToken(extractBearer(req));
+  if (!viewer) return res.status(401).json({ error: 'বন্ধু রিকোয়েস্ট পাঠাতে আগে একাউন্টে লগইন বা সাইন আপ করুন।' });
+  const targetLower = String((req.body && req.body.username) || '').trim().toLowerCase();
+  const target = usersByUsername.get(targetLower);
+  const viewerLower = viewer.username.toLowerCase();
+  if (!target || targetLower === viewerLower) {
+    return res.status(400).json({ error: 'সঠিক ইউজার পাওয়া যায়নি।' });
+  }
+  if (areFriends(viewer, targetLower)) {
+    return res.json({ ok: true, relation: 'friend', friends: viewer.friends });
+  }
+  // If target already sent a request to viewer, accept immediately!
+  if (Array.isArray(viewer.incomingRequests) && viewer.incomingRequests.some((r) => r.username.toLowerCase() === targetLower)) {
+    viewer.incomingRequests = viewer.incomingRequests.filter((r) => r.username.toLowerCase() !== targetLower);
+    addMutualFriends(viewerLower, targetLower);
+    const tSid = onlineByUser.get(targetLower);
+    if (tSid) {
+      io.to(tSid).emit('friend_added', { friend: { username: viewer.username, displayName: viewer.displayName || viewer.username, avatar: normalizeAvatar(viewer.avatar, viewer.username) } });
+    }
+    return res.json({ ok: true, relation: 'friend', user: toPublicUser(viewer) });
+  }
+  if (!Array.isArray(target.incomingRequests)) target.incomingRequests = [];
+  if (!target.incomingRequests.some((r) => r.username.toLowerCase() === viewerLower)) {
+    const reqObj = {
+      username: viewer.username,
+      displayName: viewer.displayName || viewer.username,
+      avatar: normalizeAvatar(viewer.avatar, viewer.username),
+      sentAt: Date.now()
+    };
+    target.incomingRequests.unshift(reqObj);
+    if (target.incomingRequests.length > 50) target.incomingRequests.length = 50;
+    saveUsersToDisk(false);
+    const tSid = onlineByUser.get(targetLower);
+    if (tSid) io.to(tSid).emit('wall_friend_request', { request: reqObj });
+    pushUserNotification(targetLower, {
+      type: 'friend_request',
+      fromUsername: viewer.username,
+      text: `👤 ${viewer.displayName || viewer.username} (@${viewer.username}) আপনাকে ফ্রেন্ড রিকোয়েস্ট পাঠিয়েছে!`
+    });
+  }
+  return res.json({ ok: true, relation: 'outgoing' });
+});
+
+app.get('/api/notifications', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const list = Array.isArray(user.notifications) ? user.notifications : [];
+  return res.json({
+    ok: true,
+    unreadCount: list.filter((n) => n && !n.read).length,
+    notifications: list.slice(0, 40)
+  });
+});
+
+app.post('/api/notifications/read', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const id = String((req.body && req.body.id) || '').trim();
+  const list = Array.isArray(user.notifications) ? user.notifications : [];
+  list.forEach((n) => {
+    if (n && (!id || n.id === id)) n.read = true;
+  });
+  saveUsersToDisk(false);
+  return res.json({ ok: true, unreadCount: list.filter((n) => n && !n.read).length });
+});
+
+app.post('/api/friends/respond', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const viewer = getUserByToken(extractBearer(req));
+  if (!viewer) return res.status(401).json({ error: 'Unauthorized' });
+  const fromLower = String((req.body && req.body.username) || '').trim().toLowerCase();
+  const accept = Boolean(req.body && req.body.accept);
+  const viewerLower = viewer.username.toLowerCase();
+  if (!Array.isArray(viewer.incomingRequests)) viewer.incomingRequests = [];
+  viewer.incomingRequests = viewer.incomingRequests.filter((r) => r.username.toLowerCase() !== fromLower);
+  if (accept && usersByUsername.has(fromLower)) {
+    addMutualFriends(viewerLower, fromLower);
+    const fSid = onlineByUser.get(fromLower);
+    if (fSid) {
+      io.to(fSid).emit('friend_added', { friend: { username: viewer.username, displayName: viewer.displayName || viewer.username, avatar: normalizeAvatar(viewer.avatar, viewer.username) } });
+    }
+  } else {
+    saveUsersToDisk(false);
+  }
+  return res.json({ ok: true, user: toPublicUser(viewer) });
+});
+
 app.get('/api/dm/:username', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const user = getUserByToken(extractBearer(req));
