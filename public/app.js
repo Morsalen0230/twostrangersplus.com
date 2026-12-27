@@ -847,6 +847,7 @@
     moreBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       const nowClamped = p.classList.toggle('clamped');
+      card.classList.toggle('is-expanded', !nowClamped);
       moreBtn.textContent = nowClamped
         ? (lang === 'bn' ? 'আরও পড়ুন' : 'Read more')
         : (lang === 'bn' ? 'সংক্ষিপ্ত করুন' : 'Show less');
@@ -2390,7 +2391,14 @@
     }
   });
 
-  // Real-time live Wall post injection (Zero-Jump: NEVER shifts what user is currently reading!)
+  let isUserHoldingFeed = false;
+  if (el.feedGrid) {
+    el.feedGrid.addEventListener('pointerdown', () => { isUserHoldingFeed = true; });
+    window.addEventListener('pointerup', () => { isUserHoldingFeed = false; });
+    window.addEventListener('pointercancel', () => { isUserHoldingFeed = false; });
+  }
+
+  // Real-time live Wall post injection: live at top when idle at top, or right below current post while scrolling/holding
   socket.on('new_post', (post) => {
     if (!post || !post.id || !el.feedGrid) return;
     if (loadedPosts.some((x) => x.id === post.id)) return;
@@ -2402,19 +2410,53 @@
     if (el.emptyState) el.emptyState.classList.add('hidden');
     const card = createPostCard(post);
     card.classList.add('live-in');
+    const badgesEl = card.querySelector('.card-badges');
+    if (badgesEl) {
+      const liveBadge = document.createElement('span');
+      liveBadge.className = 'live-new-badge';
+      liveBadge.textContent = lang === 'bn' ? 'নতুন' : 'New';
+      badgesEl.insertBefore(liveBadge, badgesEl.firstChild);
+    }
 
-    if (activeView !== 'wall') {
+    // Check if user currently has an expanded ("আরও পড়ুন") post visible on screen
+    const cards = Array.from(el.feedGrid.querySelectorAll('.post-card'));
+    const viewH = window.innerHeight || 700;
+    let expandedVisibleIdx = -1;
+    for (let i = 0; i < cards.length; i += 1) {
+      if (cards[i].classList.contains('is-expanded')) {
+        const rect = cards[i].getBoundingClientRect();
+        if (rect.bottom > 60 && rect.top < viewH) {
+          expandedVisibleIdx = i;
+          break;
+        }
+      }
+    }
+
+    if (expandedVisibleIdx >= 0) {
+      // User is actively reading an expanded post: ALWAYS insert strictly AFTER it so it never shifts!
+      const nextIdx = expandedVisibleIdx + 1;
+      if (cards[nextIdx]) {
+        loadedPosts.splice(nextIdx, 0, post);
+        el.feedGrid.insertBefore(card, cards[nextIdx]);
+      } else {
+        loadedPosts.push(post);
+        el.feedGrid.appendChild(card);
+      }
+      return;
+    }
+
+    if (activeView !== 'wall' || (window.scrollY < 120 && !isUserHoldingFeed)) {
+      // User is at the very top of the Wall (and not holding/reading an expanded post): new post appears live at the TOP
       loadedPosts.unshift(post);
       el.feedGrid.insertBefore(card, el.feedGrid.firstChild);
       return;
     }
 
-    // While reading on Wall, strictly insert BELOW the visible viewport so screen never jumps 1px!
-    const cards = Array.from(el.feedGrid.querySelectorAll('.post-card'));
-    const viewBottom = (window.innerHeight || 700) - 10;
+    // User has scrolled down or is holding a post: insert right BELOW the currently read post so screen never jumps!
+    const viewMid = Math.min(viewH - 20, 380);
     let insertIdx = -1;
     for (let i = 0; i < cards.length; i += 1) {
-      if (cards[i].getBoundingClientRect().top >= viewBottom) {
+      if (cards[i].getBoundingClientRect().top > viewMid) {
         insertIdx = i;
         break;
       }
