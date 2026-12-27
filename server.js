@@ -162,7 +162,12 @@ function areFriends(userA, targetLower) {
   return Boolean(userA && Array.isArray(userA.friends) && userA.friends.some((f) => f.username.toLowerCase() === targetLower));
 }
 
-let appSettings = { requirePostApproval: true, seedVersion: 0 };
+let appSettings = {
+  requirePostApproval: true,
+  seedVersion: 0,
+  customBlockedWords: [],
+  announcement: { id: '', text: '', updatedAt: 0 }
+};
 try {
   if (fs.existsSync(SETTINGS_FILE)) {
     const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
@@ -171,6 +176,19 @@ try {
     }
     if (saved && typeof saved.seedVersion === 'number') {
       appSettings.seedVersion = saved.seedVersion;
+    }
+    if (saved && Array.isArray(saved.customBlockedWords)) {
+      appSettings.customBlockedWords = saved.customBlockedWords
+        .map((w) => String(w || '').trim().toLowerCase())
+        .filter((w) => w.length >= 2)
+        .slice(0, 500);
+    }
+    if (saved && saved.announcement && typeof saved.announcement.text === 'string') {
+      appSettings.announcement = {
+        id: String(saved.announcement.id || ''),
+        text: saved.announcement.text.trim().slice(0, 400),
+        updatedAt: Number(saved.announcement.updatedAt) || 0
+      };
     }
   }
 } catch {}
@@ -929,19 +947,59 @@ function checkRateLimit(bucketKey, maxHits, windowMs) {
 }
 
 const BLOCKED_TEXT_RE = /\b(csam|child\s*porn|rape\s*you|kill\s*yourself|kys)\b/i;
-const AUTO_HOLD_LATIN_RE = /\b(bal|baal|baler|baaler|balta|baler\s*jinis|sauwa|shauwa|sauwar|sauawr|shauwar|shauawr|sawa|shawa|sawar|shawar|sawaa|shauya|sauya|mang|maang|manger|magi|maagi|magir|khanki|khankir|kanki|cuda|cudi|coda|codi|cud|cudai|cudbo|cudacudi|codacodi|chuda|chudi|choda|chodo|chud|chudai|chudbo|chudachudi|chodachodi|madarcod|madarchod|madarchud|madarcud|banchod|bainchod|bainchud|baincud|bokachoda|bokachuda|bokacoda|voda|vodar|boda|bodar|bhoda|gud|guder|dhon|dhoner|nunu|bara|barar|kuttar|haramjada|randi|rendi|besha|beshya|nangta|nengta|lengta|dudh|dudher|choti|sx|sex|sexy|sexx|sexchat|sext|sexting|nude|nudes|naked|horny|erotic|erotica|porn|porno|xxx|boob|boobs|tits|titty|nipple|nipples|dick|cock|pussy|vagina|penis|clit|anal|oral|blowjob|handjob|titjob|cum|cumming|orgasm|masturbat\w*|fap|fapping|fuck|fucked|fucking|fucker|bitch|slut|whore|asshole|condom|fwb|hookup|threesome|bdsm|fetish|milf|hentai|onlyfans|camgirl|panty|panties|lingerie|dirty\s*talk|suck\s*me|lick\s*me)\b/i;
-const AUTO_HOLD_BANGLA_RE = /(?:^|[\s.,!?;:()'"“”‘’\-—/|])(বাল|বালের|বালটা|সাওয়া|শাওয়া|সাওয়ার|শাওয়ার|মাং|মাঙ|মাগি|মাগী|মাগির|মাগীর|খানকি|খানকী|খানকির|খানকীর|চুদা|চুদি|চোদা|চোদি|চুদতে|চুদবো|চুদাচুদি|চোদাচুদি|মাদারচোদ|বাইনচোদ|বোকাচোদা|ধন|ধনের|নুনু|গুদ|গুদের|ভোদা|ভোদার|বাঁড়া|বাড়া|বাড়ার|রান্ডি|রেন্ডি|বেশ্যা|পতিতা|নটি|ন্যাংটা|লেংটা|উলঙ্গ|সেক্স|সেক্সি|সেক্সচ্যাট|নগ্ন|হর্নি|পর্ন|পর্ণ|চটি|কন্ডম|যৌন|যৌনতা|সঙ্গম|হস্তমৈথুন|বীর্য|লিঙ্গ|যোনি|স্তন|কামুক|উত্তেজক|দুধ\s*টিপা|শারীরিক\s*সম্পর্ক)(?=$|[\s.,!?;:()'"“”‘’\-—/|])/;
-const AUTO_HOLD_OBFUSCATED_RE = /\b(s[*._@$3!]{1,3}x|f[*._@$u!]{1,3}c?k|p[*._@$0o!]{1,2}rn|n[*._@$u!]{1,2}des?|b[*._@$0o!]{1,3}bs?|c[*._@$u!]{1,2}d[ai]|m[*._@$a!]{1,2}gi)\b/i;
-const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|dirty\s*(?:chat|talk|fun)|adult\s*(?:chat|fun)|hot\s*(?:girl|boy|chat|call)|video\s*call|vc\s*kor|room\s*date|real\s*meet|night\s*fun|paid\s*(?:fun|service|vc)|sugar\s*(?:daddy|baby|mommy)|need\s+(?:a\s+)?(?:18\+?\s*)?gir[ls]{1,3}|looking\s+for\s+(?:a\s+)?(?:18\+?\s*)?gir[ls]{1,3})/i;
+
+// Anti-bypass normalizer: strips hidden quotes/dots/stars/zero-width chars inside words (e.g. "শারী\"রিক" -> "শারীরিক", "s.e.x" -> "sex", "h0rny" -> "horny")
+function normalizeForModeration(text) {
+  const raw = String(text || '').replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '');
+  // Remove punctuation injected *inside* words (letters/Bengali chars on both sides)
+  const deSplit = raw.replace(/([A-Za-z\u0980-\u09FF])["'`*_~•·\-./\\|]+(?=[A-Za-z\u0980-\u09FF])/g, '$1');
+  const leet = deSplit
+    .toLowerCase()
+    .replace(/0/g, 'o')
+    .replace(/3/g, 'e')
+    .replace(/@/g, 'a')
+    .replace(/\$/g, 's')
+    .replace(/1/g, 'i')
+    .replace(/!/g, 'i');
+  // Collapse 3+ repeated letters (e.g. "hooooorny" -> "horny", "sexxxx" -> "sex")
+  const squeezed = leet.replace(/([a-z])\1{2,}/g, '$1');
+  return { raw, deSplit, leet, squeezed };
+}
+
+// Expanded ~400-term Adult/NSFW/Banglish/Bangla Auto-Hold Filter (ALL emojis allowed freely!)
+const AUTO_HOLD_LATIN_RE = /\b(bal|baal|baler|baaler|balta|baler\s*jinis|sauwa|shauwa|sauwar|sauawr|shauwar|shauawr|sawa|shawa|sawar|shawar|sawaa|shauya|sauya|mang|maang|manger|magi|maagi|magir|khanki|khankir|kanki|cuda|cudi|coda|codi|cud|cudai|cudbo|cudacudi|codacodi|chuda|chudi|choda|chodo|chud|chudai|chudbo|chudachudi|chodachodi|madarcod|madarchod|madarchud|madarcud|banchod|bainchod|bainchud|baincud|bokachoda|bokachuda|bokacoda|voda|vodar|boda|bodar|bhoda|gud|guder|dhon|dhoner|nunu|nunur|bara|barar|kuttar|haramjada|haramzadi|randi|rendi|besha|beshya|potita|nangta|nengta|lengta|ulongo|dudh|dudher|dudu|choti|chotigolpo|bichi|bichir|chosa|chosha|chush|chushe|chushbo|tipa|tipbo|ghosha|ghoshbo|sharirik|shoririk|doihik|jouno|joun|jounota|kamuk|kamna|kamros|uttejito|uttejok|chuma|chumu|chummu|lipkiss|smootch|pacha|pachar|nitombo|buker|ontorbas|swopnodosh|birjo|biryo|lingo|joni|yoni|ston|songgom|hostomoithun|dusto|dushtu|dustumi|gorom\s*golpo|sx|sex|sexy|sxy|sexx|sexxx|sexchat|sext|sexting|sextoy|sextoys|sexlife|sexdrive|cybersex|phonesex|voicesex|camsex|videosex|nude|nudes|nud|nudz|nudity|naked|strip|stripping|stripper|undress|undressing|topless|bottomless|braless|pantyless|horny|hrny|hny|horni|hurni|horniness|naughty|noty|notty|naughtiness|lust|lusty|lustful|kinky|kink|kinks|erotic|erotica|sensual|sensuality|aroused|arousal|porn|porno|prn|pornstar|pornhub|xvideos|xnxx|xhamster|brazzers|xxx|nsfw|adult|adlt|boob|boobs|boobie|boobies|bobs|tits|titty|titties|tittie|nipple|nipples|areola|cleavage|bra|panty|panties|thong|lingerie|bikini|booty|butt|buttocks|ass|asses|asshole|arse|dick|dik|dck|dicks|cock|cok|cocks|penis|phallus|shaft|ballsack|testicle|pussy|pusy|pussies|vagina|vulva|clit|clitoris|labia|cunt|twat|anal|analsex|oral|oralsex|bj|blowjob|blowjobs|handjob|hj|titjob|boobjob|footjob|rimjob|rimming|deepthroat|gagging|cum|cums|cumming|cumshot|creampie|facial|sperm|semen|ejaculat\w*|orgasm|orgasms|climax|squirt|squirting|masturbat\w*|fap|fapping|fapper|wank|wanking|wanker|boner|erection|hardon|stiffie|wetness|fuck|fck|fk|fuk|fukc|fucked|fucking|fucker|fuckboy|fuckgirl|fuckbuddy|motherfucker|bitch|bitches|slut|sluts|slutty|whore|whores|hoe|hoes|skank|prostitut\w*|escort|escorts|callgirl|callgirls|gigolo|playboy|pimp|brothel|condom|condoms|dildo|vibrator|buttplug|lube|lubricant|viagra|fwb|ons|hookup|hookups|threesome|foursome|orgy|gangbang|bukkake|incest|taboo|bdsm|bondage|fetish|fetishes|dominatrix|submissive|femdom|cuckold|cuck|swinger|swingers|milf|milfs|gilf|cougar|hentai|ecchi|jav|onlyfans|camgirl|camboy|camshow|chaturbate|stripchat|moan|moaning|groan|spank|spanking|whipping|choking|licking|sucking|fingering|humping|dryhump|grinding|scissoring|doggy|doggystyle|cowgirl|missionary|69ing|pegging|flash|flashing|dickpic|dickpics|nood|noods|sexcam|hornygirl|hornyboy|dirtygirl|dirtyboy|badgirl|sugarbaby|sugardaddy|sugarmommy|quickie|bootycall|buttsex|rimjob)\b/i;
+
+const AUTO_HOLD_BANGLA_RE = /(?:^|[\s.,!?;:()'"“”‘’\-—/|])(বাল|বালের|বালটা|বালছাল|সাওয়া|শাওয়া|সাওয়ার|শাওয়ার|মাং|মাঙ|মাগি|মাগী|মাগির|মাগীর|খানকি|খানকী|খানকির|খানকীর|চুদা|চুদি|চোদা|চোদি|চুদতে|চুদবো|চুদছি|চুদে|চুদাচুদি|চোদাচুদি|চোদনা|মাদারচোদ|বাইনচোদ|বোকাচোদা|চোদ|ধন|ধনের|নুনু|নুনুর|গুদ|গুদের|ভোদা|ভোদার|বাঁড়া|বাড়া|বাড়ার|বিচি|বিচির|রান্ডি|রেন্ডি|বেশ্যা|বেশ্যালয়|পতিতা|পতিতালয়|কলগার্ল|এসকর্ট|নটি|ন্যাংটা|লেংটা|উলঙ্গ|নগ্ন|নগ্নতা|সেক্স|সেক্সি|সেক্সচ্যাট|সেক্সটিং|সেক্সটয়|হর্নি|পর্ন|পর্ণ|পর্নোগ্রাফি|চটি|চটিগল্প|কন্ডম|ভায়াগ্রা|যৌন|যৌনতা|যৌনমিলন|যৌনসুখ|যৌনচাহিদা|যৌনাঙ্গ|সঙ্গম|হস্তমৈথুন|মাস্টারবেট|স্বপ্নদোষ|বীর্য|বীর্যপাত|লিঙ্গ|যোনি|ভগাঙ্কুর|স্তন|স্তনবৃন্ত|দুধ|দুধের|দুদু|নিতম্ব|পাছা|পাছার|অন্তর্বাস|ব্রা|প্যান্টি|বিকিনি|চুমু|চুম্বন|লিপকিস|চোষা|চুষে|চুষবো|টিপা|টিপে|টিপবো|ঘষা|ঘষে|কামুক|কামনা|কামরস|কামোত্তেজনা|উত্তেজক|উত্তেজিত|উত্তেজনা|অ্যাডাল্ট|এডাল্ট|দৈহিক|দৈহিক\s*(?:সম্পর্ক|চাহিদা|সুখ|মিলন)|শারীরিক\s*(?:চাহিদা|সম্পর্ক|সুখ|মিলন|তৃপ্তি)|দুধ\s*টিপা|বডি\s*শো|বডি\s*ম্যাসাজ|ডার্টি\s*(?:চ্যাট|টক|গল্প|মাইন্ড)|ডার্ক\s*(?:চ্যাট|টক|গল্প)|হট\s*(?:চ্যাট|মেয়ে|ছেলে|গল্প|ছবি|ভিডিও|ভাবী|কল|আন্টি)|গোপন\s*(?:ছবি|ভিডিও|সঙ্গী|অঙ্গ|মিলন)|প্রাইভেট\s*(?:ছবি|ভিডিও|চ্যাট|ফান)|রুম\s*ডেট|হোটেল\s*ডেট|ভিডিও\s*কল|নটি\s*(?:চ্যাট|গল্প|মেয়ে|ছেলে)|দুষ্টু\s*(?:কথা|চ্যাট|গল্প|ভাবী|মেয়ে|ছেলে)|পেইড\s*(?:ফান|সার্ভিস|ভিসি|চ্যাট)|রাতের\s*(?:সঙ্গী|ফান|গল্প|খেলা)|সুগার\s*(?:ড্যাডি|মমি|বেবি)|অশ্লীল|রগরগে|আদিম\s*সুখ|রাত\s*কাটাতে|রাত\s*কাটানো|বিছানায়|অর্গাজম|ফোরপ্লে|ব্লোজব|হ্যান্ডজব|মিলফ|থ্রিসাম|বিডিএসএম)(?=$|[\s.,!?;:()'"“”‘’\-—/|])/;
+
+const AUTO_HOLD_OBFUSCATED_RE = /\b(s[*._@$3!]{1,3}x|f[*._@$u!]{1,3}c?k|p[*._@$0o!]{1,2}rn|n[*._@$u!]{1,2}des?|b[*._@$0o!]{1,3}bs?|c[*._@$u!]{1,2}d[ai]|m[*._@$a!]{1,2}gi|h[*._@$0o!]{0,2}rny|d[*._@$i1!]{1,2}ck|p[*._@$u!]{1,2}ssy|t[*._@$i1!]{1,2}ts)\b/i;
+
+const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|21\s*\+|dirty\s*(?:chat|talk|fun|mind|minded|story|game|roleplay)|dark\s*(?:chat|talk|fun|fantasy)|adult\s*(?:chat|fun|talk|girl|gril|boy|woman|man|story|friend|content|video|pic)|hot\s*(?:girl|gril|boy|chat|call|pic|pics|photo|photos|video|videos|talk|story|aunty|bhabi|vabi|mom)|private\s*(?:photo|photos|pic|pics|video|videos|chat|fun|part|parts|show)|secret\s*(?:photo|photos|pic|pics|video|videos|fun|meet)|(?:pic|pics|photo|photos|video|videos|chobi|nude)\s*(?:exchange|swap|share|trading|trade|daw|dao|send)|share\s*(?:private|hot|nude|secret)\s*(?:photo|photos|pic|pics|video|videos)|no\s*face\s*reveal|without\s*face|face\s*reveal\s*chara|body\s*show|show\s*(?:body|me|ur|your)|live\s*show|cam\s*show|video\s*call|vc\s*(?:kor|korbo|fun|girl|gril|available|paid)|room\s*date|hotel\s*date|real\s*meet|night\s*(?:fun|stand|partner|chat)|midnight\s*fun|late\s*night\s*fun|one\s*night\s*stand|make\s*out|hook\s*up|friends?\s*with\s*benefits|paid\s*(?:fun|service|vc|chat|meet|girl)|sugar\s*(?:daddy|baby|mommy)|happy\s*ending|body\s*massage|jerk\s*off|beat\s*off|rub\s*one\s*out|suck\s*(?:me|my|it)|lick\s*(?:me|my|it)|ride\s*(?:me|my)|kiss\s*me|choke\s*me|eat\s*(?:me|my)\s*out|turned\s*on|so\s*(?:wet|hard|horny)|get\s*me\s*(?:wet|hard|off)|sharirik\s*(?:chahida|somporko|sukh|milon)|voice\s*(?:sex|fun|moan)|role\s*play\s*(?:sex|dirty|adult)|need\s+(?:a\s+)?(?:18\+?\s*|hot\s*|adult\s*|hrny\s*|horny\s*|naughty\s*|dirty\s*)?(?:gir[ls]{1,3}|gril[s]?|bhabi|aunty)|looking\s+for\s+(?:a\s+)?(?:18\+?\s*|hot\s*|adult\s*|hrny\s*|horny\s*|naughty\s*|dirty\s*)?(?:gir[ls]{1,3}|gril[s]?|bhabi|aunty)|find\s+(?:a\s+)?(?:18\+?\s*|hot\s*|adult\s*|hrny\s*|horny\s*|naughty\s*)?(?:gir[ls]{1,3}|gril[s]?|bhabi|aunty)|any\s+(?:hot|horny|hrny|adult|naughty|dirty)\s+(?:girl|gril|boy|female|male|bhabi|aunty))/i;
+
 const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
 const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
 
 function needsManualReview(text) {
-  const s = String(text || '');
-  return AUTO_HOLD_LATIN_RE.test(s)
-    || AUTO_HOLD_BANGLA_RE.test(s)
-    || AUTO_HOLD_OBFUSCATED_RE.test(s)
-    || AUTO_HOLD_SOLICIT_RE.test(s);
+  const { raw, deSplit, leet, squeezed } = normalizeForModeration(text);
+  if (
+    AUTO_HOLD_LATIN_RE.test(raw) || AUTO_HOLD_LATIN_RE.test(deSplit) || AUTO_HOLD_LATIN_RE.test(leet) || AUTO_HOLD_LATIN_RE.test(squeezed)
+    || AUTO_HOLD_BANGLA_RE.test(raw) || AUTO_HOLD_BANGLA_RE.test(deSplit)
+    || AUTO_HOLD_OBFUSCATED_RE.test(raw)
+    || AUTO_HOLD_SOLICIT_RE.test(raw) || AUTO_HOLD_SOLICIT_RE.test(deSplit) || AUTO_HOLD_SOLICIT_RE.test(leet) || AUTO_HOLD_SOLICIT_RE.test(squeezed)
+  ) {
+    return true;
+  }
+  const custom = Array.isArray(appSettings.customBlockedWords) ? appSettings.customBlockedWords : [];
+  if (custom.length) {
+    const rawLow = raw.toLowerCase();
+    const deSplitLow = deSplit.toLowerCase();
+    for (const w of custom) {
+      if (!w) continue;
+      if (rawLow.includes(w) || deSplitLow.includes(w) || leet.includes(w) || squeezed.includes(w)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function validateContent(text) {
@@ -1270,6 +1328,11 @@ function buildMixedTrendingFeed(list, feedSeed, seenSet) {
 
   return result;
 }
+
+app.get('/api/announcement', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ ok: true, announcement: appSettings.announcement || { id: '', text: '', updatedAt: 0 } });
+});
 
 app.get('/api/posts', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -1657,6 +1720,8 @@ app.get('/api/admin/stats', (req, res) => {
     reportedCount,
     hiddenCount,
     requirePostApproval: appSettings.requirePostApproval,
+    customBlockedWords: Array.isArray(appSettings.customBlockedWords) ? appSettings.customBlockedWords : [],
+    announcement: appSettings.announcement || { id: '', text: '', updatedAt: 0 },
     bannedIpsCount: bannedIps.size,
     memoryMB: Math.round(process.memoryUsage().rss / (1024 * 1024)),
     uptimeSeconds: Math.floor(process.uptime())
@@ -1741,6 +1806,31 @@ app.post('/api/admin/settings/approval', (req, res) => {
   appSettings.requirePostApproval = Boolean(req.body && req.body.enabled);
   saveSettingsToDisk(false);
   return res.json({ ok: true, requirePostApproval: appSettings.requirePostApproval });
+});
+
+app.post('/api/admin/settings/blocked-words', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const raw = String((req.body && req.body.words) || '');
+  const list = [...new Set(
+    raw
+      .split(/[,\n\r]+/)
+      .map((w) => w.trim().toLowerCase())
+      .filter((w) => w.length >= 2 && w.length <= 40)
+  )].slice(0, 500);
+  appSettings.customBlockedWords = list;
+  saveSettingsToDisk(false);
+  return res.json({ ok: true, customBlockedWords: list, count: list.length });
+});
+
+app.post('/api/admin/settings/announcement', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const text = String((req.body && req.body.text) || '').trim().slice(0, 400);
+  appSettings.announcement = text
+    ? { id: `ann_${Date.now().toString(36)}`, text, updatedAt: Date.now() }
+    : { id: '', text: '', updatedAt: 0 };
+  saveSettingsToDisk(false);
+  io.emit('site_announcement', appSettings.announcement);
+  return res.json({ ok: true, announcement: appSettings.announcement });
 });
 
 app.post('/api/admin/posts/:id/pin', (req, res) => {

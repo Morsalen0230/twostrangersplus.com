@@ -126,6 +126,33 @@
         <button type="button" id="toggleApprovalBtn" class="adm-btn approve">Approval: ON</button>
       </div>
 
+      <div class="adm-toggle-bar" style="flex-direction:column;align-items:stretch;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong style="color:var(--heading);font-size:0.9rem;">📢 Admin Notice / Site Announcement</strong>
+            <div style="font-size:0.76rem;color:var(--muted);">এখানে যা লিখবেন তা সাথে সাথে সবার ওয়ালের একদম ওপরে দেখাবে (রিলোড ছাড়াই লাইভ)।</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="publishNoticeBtn" class="adm-btn approve">Publish Notice</button>
+            <button type="button" id="clearNoticeBtn" class="adm-btn danger">Remove Notice</button>
+          </div>
+        </div>
+        <textarea id="adminNoticeInput" class="textarea-input" rows="2" maxlength="400" placeholder="যেমন: সবাই ভালো ভালো পোস্ট করুন, খারাপ বা অশ্লীল কিছু পোস্ট করবেন না।" style="font-size:0.84rem;"></textarea>
+        <div id="adminNoticeMsg" style="font-size:0.76rem;color:#34d399;" class="hidden"></div>
+      </div>
+
+      <div class="adm-toggle-bar" style="flex-direction:column;align-items:stretch;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong style="color:var(--heading);font-size:0.9rem;">Custom Auto-Hold Words (Auto-Pending Filter)</strong>
+            <div style="font-size:0.76rem;color:var(--muted);">কমা (,) বা নতুন লাইন দিয়ে শব্দ লিখুন — এসব শব্দ পোস্টে থাকলেই Approval OFF থাকলেও অটো Pending-এ আটকে যাবে। (<span id="customWordsCount">0</span> টি যুক্ত)</div>
+          </div>
+          <button type="button" id="saveBlockedWordsBtn" class="adm-btn approve">Save Words</button>
+        </div>
+        <textarea id="customBlockedWordsInput" class="textarea-input" rows="2" placeholder="যেমন: dark chat, secret fun, body show, গরম গল্প..." style="font-size:0.84rem;"></textarea>
+        <div id="customWordsMsg" style="font-size:0.76rem;color:#34d399;" class="hidden"></div>
+      </div>
+
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <button type="button" class="adm-btn" data-filter="pending" id="tabPendingBtn">Pending (0)</button>
         <button type="button" class="adm-btn accent" data-filter="all" id="tabAllBtn">All Posts</button>
@@ -252,6 +279,16 @@
             ? 'New posts wait for Admin approval before appearing on the public wall.'
             : 'New posts publish immediately without Admin review.';
 
+          if (Array.isArray(st.customBlockedWords)) {
+            if ($('customWordsCount')) $('customWordsCount').textContent = st.customBlockedWords.length;
+            if ($('customBlockedWordsInput') && document.activeElement !== $('customBlockedWordsInput')) {
+              $('customBlockedWordsInput').value = st.customBlockedWords.join(', ');
+            }
+          }
+          if (st.announcement && $('adminNoticeInput') && document.activeElement !== $('adminNoticeInput')) {
+            $('adminNoticeInput').value = st.announcement.text || '';
+          }
+
           const list = $('postsList');
           const moreWrap = $('admLoadMoreWrap');
           const moreBtn = $('admLoadMoreBtn');
@@ -356,6 +393,55 @@
       $('toggleApprovalBtn').addEventListener('click', async () => {
         await api('/api/admin/settings/approval', { method: 'POST', body: JSON.stringify({ enabled: !requireApproval }) });
         loadAll();
+      });
+      $('saveBlockedWordsBtn').addEventListener('click', async () => {
+        const btn = $('saveBlockedWordsBtn');
+        const msg = $('customWordsMsg');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/settings/blocked-words', {
+            method: 'POST',
+            body: JSON.stringify({ words: $('customBlockedWordsInput').value })
+          });
+          if (res && res.ok) {
+            $('customWordsCount').textContent = res.count || 0;
+            $('customBlockedWordsInput').value = (res.customBlockedWords || []).join(', ');
+            msg.textContent = `✓ সেভ হয়েছে! মোট ${res.count || 0}টি কাস্টম শব্দ অটো-ফিল্টারে সক্রিয়।`;
+            msg.classList.remove('hidden');
+            setTimeout(() => msg.classList.add('hidden'), 2600);
+          }
+        } finally { btn.disabled = false; }
+      });
+      $('publishNoticeBtn').addEventListener('click', async () => {
+        const txt = $('adminNoticeInput').value.trim();
+        if (!txt) return;
+        const btn = $('publishNoticeBtn');
+        const msg = $('adminNoticeMsg');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/settings/announcement', { method: 'POST', body: JSON.stringify({ text: txt }) });
+          if (res && res.ok) {
+            msg.style.color = '#34d399';
+            msg.textContent = '✓ নোটিশ সবার ওয়ালে লাইভ হয়ে গেছে!';
+            msg.classList.remove('hidden');
+            setTimeout(() => msg.classList.add('hidden'), 2600);
+          }
+        } finally { btn.disabled = false; }
+      });
+      $('clearNoticeBtn').addEventListener('click', async () => {
+        const btn = $('clearNoticeBtn');
+        const msg = $('adminNoticeMsg');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/settings/announcement', { method: 'POST', body: JSON.stringify({ text: '' }) });
+          if (res && res.ok) {
+            $('adminNoticeInput').value = '';
+            msg.style.color = '#f87171';
+            msg.textContent = '✓ নোটিশ সবার স্ক্রিন থেকে সরিয়ে দেওয়া হয়েছে।';
+            msg.classList.remove('hidden');
+            setTimeout(() => msg.classList.add('hidden'), 2600);
+          }
+        } finally { btn.disabled = false; }
       });
       $('refreshBtn').addEventListener('click', loadAll);
       $('cardRegUsers').addEventListener('click', () => {

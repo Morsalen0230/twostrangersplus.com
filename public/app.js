@@ -319,6 +319,9 @@
     navFriendsCount: $('navFriendsCount'),
 
     wallView: $('wallView'),
+    siteNoticeBanner: $('siteNoticeBanner'),
+    siteNoticeText: $('siteNoticeText'),
+    closeSiteNoticeBtn: $('closeSiteNoticeBtn'),
     chatView: $('chatView'),
     friendsView: $('friendsView'),
     heroWriteBtn: $('heroWriteBtn'),
@@ -2565,6 +2568,45 @@
     window.addEventListener('pointercancel', () => { isUserHoldingFeed = false; });
   }
 
+  let currentAnnouncementId = '';
+  function renderSiteAnnouncement(ann) {
+    if (!el.siteNoticeBanner || !el.siteNoticeText) return;
+    const text = ann && typeof ann.text === 'string' ? ann.text.trim() : '';
+    const id = ann && ann.id ? String(ann.id) : '';
+    if (!text || !id) {
+      currentAnnouncementId = '';
+      el.siteNoticeBanner.classList.add('hidden');
+      return;
+    }
+    const dismissedId = localStorage.getItem('mk_dismissed_notice') || '';
+    if (dismissedId === id) {
+      el.siteNoticeBanner.classList.add('hidden');
+      return;
+    }
+    currentAnnouncementId = id;
+    el.siteNoticeText.textContent = text;
+    el.siteNoticeBanner.classList.remove('hidden');
+  }
+  if (el.closeSiteNoticeBtn) {
+    el.closeSiteNoticeBtn.addEventListener('click', () => {
+      if (currentAnnouncementId) {
+        try { localStorage.setItem('mk_dismissed_notice', currentAnnouncementId); } catch {}
+      }
+      if (el.siteNoticeBanner) el.siteNoticeBanner.classList.add('hidden');
+    });
+  }
+  async function fetchSiteAnnouncement() {
+    try {
+      const res = await fetch('/api/announcement', { cache: 'no-store' });
+      const data = await res.json();
+      if (data && data.ok) renderSiteAnnouncement(data.announcement);
+    } catch {}
+  }
+
+  socket.on('site_announcement', (ann) => {
+    renderSiteAnnouncement(ann);
+  });
+
   // Real-time live Wall post injection: live at top when idle at top, or right below current post while scrolling/holding
   socket.on('new_post', (post) => {
     if (!post || !post.id || !el.feedGrid) return;
@@ -3561,6 +3603,7 @@
   } catch {}
   if (!loadedPosts.length && !document.body.dataset.initialPost) renderFeed();
   restoreSession();
+  fetchSiteAnnouncement();
   fetchPosts(true).then(() => {
     const initId = document.body.dataset.initialPost;
     if (initId) openPostDetail(initId);

@@ -2039,3 +2039,55 @@ body.in-chat-view .chat-shell {
   background: var(--accent-soft);
   flex-shrink: 0;
 }
+
+/* Live Admin Notice / Announcement Banner on Wall */
+.site-notice-banner {
+  margin: 12px 14px 4px;
+  padding: 11px 14px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(5, 150, 105, 0.28);
+  background: linear-gradient(135deg, rgba(5, 150, 105, 0.08), rgba(16, 185, 129, 0.04));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  animation: livePostFadeIn 0.28s ease-out;
+}
+[data-theme="dark"] .site-notice-banner {
+  border-color: rgba(16, 185, 129, 0.34);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(5, 150, 105, 0.06));
+}
+.site-notice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.site-notice-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent-text);
+  letter-spacing: 0.01em;
+}
+.site-notice-close {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.site-notice-close:hover { background: var(--surface-alt); color: var(--heading); }
+.site-notice-text {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--heading);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
