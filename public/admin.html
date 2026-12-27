@@ -244,6 +244,7 @@
               <div class="adm-row-top">
                 <span>
                   <span class="adm-badge ${isPending ? 'pending' : 'approved'}">${isPending ? 'Pending' : 'Live'}</span>
+                  ${p.autoFlagged ? '<span class="adm-badge" style="background:rgba(239,68,68,0.18);color:#f87171;">Auto-Flagged</span>' : ''}
                   <strong>#${esc(p.id)}</strong> · ${esc(p.category)} · ${esc(p.authorTag)} · Reports: <strong style="color:${p.reports ? '#f87171' : 'inherit'}">${p.reports}</strong>
                   ${p.pinned ? '· PINNED' : ''} ${p.hidden ? '· HIDDEN' : ''}
                 </span>

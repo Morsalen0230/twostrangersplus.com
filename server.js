@@ -879,9 +879,16 @@ function checkRateLimit(bucketKey, maxHits, windowMs) {
   return true;
 }
 
-const BLOCKED_TEXT_RE = /\b(csam|child\s*porn|rape\s*you|kill\s*yourself|kys|magi|khanki|chuda|chudi|chodo|madarcod|madarchod|madarchud|banchod|bainchod|bokachoda)\b/i;
+const BLOCKED_TEXT_RE = /\b(csam|child\s*porn|rape\s*you|kill\s*yourself|kys)\b/i;
+const AUTO_HOLD_LATIN_RE = /\b(bal|baal|baler|baaler|balta|baler\s*jinis|sauwa|shauwa|sauwar|sauawr|shauwar|shauawr|sawa|shawa|sawar|shawar|sawaa|shauya|sauya|mang|maang|manger|magi|maagi|magir|khanki|khankir|kanki|cuda|cudi|coda|codi|cud|cudai|cudbo|cudacudi|codacodi|chuda|chudi|choda|chodo|chud|chudai|chudbo|chudachudi|chodachodi|madarcod|madarchod|madarchud|madarcud|banchod|bainchod|bainchud|baincud|bokachoda|bokachuda|bokacoda|voda|vodar|boda|bodar|bhoda|gud|guder|dhon|dhoner|nunu|bara|barar|kuttar|haramjada|randi|rendi|besha|beshya|nangta|nengta|lengta|dudh|dudher|choti|sex|sexy|sexx|sexchat|sext|sexting|nude|nudes|naked|horny|erotic|erotica|porn|porno|xxx|boob|boobs|tits|titty|nipple|nipples|dick|cock|pussy|vagina|penis|clit|anal|oral|blowjob|handjob|titjob|cum|cumming|orgasm|masturbat\w*|fap|fapping|fuck|fucked|fucking|fucker|bitch|slut|whore|asshole|condom|fwb|hookup|threesome|bdsm|fetish|milf|hentai|onlyfans|camgirl|panty|panties|lingerie|dirty\s*talk|suck\s*me|lick\s*me)\b/i;
+const AUTO_HOLD_BANGLA_RE = /(?:^|[\s.,!?;:()'"“”‘’\-—/|])(বাল|বালের|বালটা|সাওয়া|শাওয়া|সাওয়ার|শাওয়ার|মাং|মাঙ|মাগি|মাগী|মাগির|মাগীর|খানকি|খানকী|খানকির|খানকীর|চুদা|চুদি|চোদা|চোদি|চুদতে|চুদবো|চুদাচুদি|চোদাচুদি|মাদারচোদ|বাইনচোদ|বোকাচোদা|ধন|ধনের|নুনু|গুদ|গুদের|ভোদা|ভোদার|বাঁড়া|বাড়া|বাড়ার|রান্ডি|রেন্ডি|বেশ্যা|পতিতা|নটি|ন্যাংটা|লেংটা|উলঙ্গ|সেক্স|সেক্সি|সেক্সচ্যাট|নগ্ন|হর্নি|পর্ন|পর্ণ|চটি|কন্ডম|যৌন|যৌনতা|সঙ্গম|হস্তমৈথুন|বীর্য|লিঙ্গ|যোনি|স্তন|কামুক|উত্তেজক|দুধ\s*টিপা|শারীরিক\s*সম্পর্ক)(?=$|[\s.,!?;:()'"“”‘’\-—/|])/;
 const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
 const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
+
+function needsManualReview(text) {
+  const s = String(text || '');
+  return AUTO_HOLD_LATIN_RE.test(s) || AUTO_HOLD_BANGLA_RE.test(s);
+}
 
 function validateContent(text) {
   if (BLOCKED_TEXT_RE.test(text)) return 'অনুগ্রহ করে শালীন ভাষা ব্যবহার করুন (Please keep content respectful).';
@@ -1142,7 +1149,8 @@ app.post('/api/posts', (req, res) => {
   if (err) return res.status(400).json({ error: err });
 
   const id = `mk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-  const status = appSettings.requirePostApproval ? 'pending' : 'approved';
+  const autoFlagged = needsManualReview(`${title} ${body} ${authorTag}`);
+  const status = (appSettings.requirePostApproval || autoFlagged) ? 'pending' : 'approved';
   const newPost = {
     id,
     category: VALID_CATEGORIES.has(category) ? category : '',
@@ -1153,6 +1161,7 @@ app.post('/api/posts', (req, res) => {
     ownerUsername: authUser ? authUser.username.toLowerCase() : '',
     isVerifiedAuthor: Boolean(authUser),
     status,
+    autoFlagged,
     pinned: false,
     reactions: { heart: 0, hug: 0, insight: 0, wow: 0 },
     comments: [],
@@ -1349,6 +1358,7 @@ app.get('/api/admin/posts', (req, res) => {
     posts: list.slice(0, 100).map((p) => ({
       ...toPublicPost(p, false),
       status: p.status === 'pending' ? 'pending' : 'approved',
+      autoFlagged: Boolean(p.autoFlagged),
       reports: p.reports || 0,
       hidden: Boolean(p.hidden),
       ipHash: p.ipHash || '',
