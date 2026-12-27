@@ -201,7 +201,7 @@
   let lang = localStorage.getItem('mk_lang') || 'bn';
   let themeMode = localStorage.getItem('mk_theme') || 'light';
   let activeView = 'wall';
-  let activeTab = 'latest';
+  let activeTab = 'trending';
   let activeCat = 'all';
   let searchQuery = '';
   let currentPage = 1;
@@ -404,6 +404,9 @@
     pubProfFriends: $('pubProfFriends'),
     pubProfMsgBtn: $('pubProfMsgBtn'),
     pubProfActionBtn: $('pubProfActionBtn'),
+    pubProfPostsWrap: $('pubProfPostsWrap'),
+    pubProfPostsHead: $('pubProfPostsHead'),
+    pubProfPostsList: $('pubProfPostsList'),
     friendInviteBar: $('friendInviteBar'),
     friendInviteText: $('friendInviteText'),
     declineInviteBtn: $('declineInviteBtn'),
@@ -525,12 +528,20 @@
     if (el.pwaBanner && localStorage.getItem('mk_pwa_dismissed') !== '1') el.pwaBanner.classList.remove('hidden');
   });
 
+  function reportAppInstallOnce() {
+    if (localStorage.getItem('mk_pwa_installed_logged') === '1') return;
+    localStorage.setItem('mk_pwa_installed_logged', '1');
+    fetch('/api/track/app-install', { method: 'POST' }).catch(() => {});
+  }
+
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
     if (el.installAppBtn) el.installAppBtn.classList.add('hidden');
     if (el.pwaBanner) el.pwaBanner.classList.add('hidden');
+    reportAppInstallOnce();
     showToast(lang === 'bn' ? 'Two Strangers+ অ্যাপ ইনস্টল হয়েছে!' : 'Two Strangers+ installed!');
   });
+  if (isStandalone) reportAppInstallOnce();
 
   function syncModalScrollLock() {
     const anyOpen = [el.writeModal, el.detailModal, el.storyModal, el.authModal, el.iosInstallModal, el.unfriendModal, el.publicProfileModal, el.notifModal]
@@ -661,7 +672,7 @@
       btn.className = `react-btn react-${d.key}${isActive ? ' reacted' : ''}`;
       btn.dataset.reactType = d.key;
       btn.title = d.label;
-      btn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#${d.icon}"></use></svg><span class="react-lbl">${d.label}</span><strong>${count}</strong>`;
+      btn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#${isActive ? `${d.icon}-fill` : d.icon}"></use></svg><span class="react-lbl">${d.label}</span><strong>${count}</strong>`;
       btn.addEventListener('click', async (ev) => {
         ev.stopPropagation();
         const wasActive = Boolean(myReactions[rKey]);
@@ -670,8 +681,13 @@
         else { myReactions[rKey] = true; playUiSound('react'); }
         localStorage.setItem('mk_reacts', JSON.stringify(myReactions));
         post.reactions[d.key] = Math.max(0, (post.reactions[d.key] || 0) + delta);
+        const inFeed = loadedPosts.find((x) => x.id === post.id);
+        if (inFeed) inFeed.reactions = { ...post.reactions };
+        const inMine = myPostsCache.find((x) => x.id === post.id);
+        if (inMine) inMine.reactions = { ...post.reactions };
         renderFeed();
         if (activeDetailPost && activeDetailPost.id === post.id) renderDetailReactions(post);
+        if (activeView === 'friends' && activeProfileTab === 'posts') renderMyPosts();
         try {
           const res = await fetch(`/api/posts/${encodeURIComponent(post.id)}/react`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -680,8 +696,11 @@
           const data = await res.json();
           if (data && data.ok && data.reactions) {
             post.reactions = data.reactions;
+            if (inFeed) inFeed.reactions = { ...data.reactions };
+            if (inMine) inMine.reactions = { ...data.reactions };
             renderFeed();
             if (activeDetailPost && activeDetailPost.id === post.id) renderDetailReactions(post);
+            if (activeView === 'friends' && activeProfileTab === 'posts') renderMyPosts();
           }
         } catch {}
       });
@@ -861,23 +880,43 @@
     loadedPosts.forEach((p) => el.feedGrid.appendChild(createPostCard(p)));
   }
 
-  const FEED_CACHE_KEY = 'mk_feed_cache_v3';
+  const FEED_CACHE_KEY = 'mk_feed_cache_v4';
+  const sessionFeedSeed = Math.floor(Math.random() * 900000) + 100000;
+  let isFetchingPosts = false;
+  let hasMorePosts = false;
 
   async function fetchPosts(reset = true) {
+    if (isFetchingPosts && !reset) return;
+    isFetchingPosts = true;
     if (reset) currentPage = 1;
-    const isDefaultFeed = reset && activeTab === 'latest' && activeCat === 'all' && !searchQuery;
-    const params = new URLSearchParams({ tab: activeTab, category: activeCat, q: searchQuery, page: String(currentPage), limit: '12' });
+    const isDefaultFeed = reset && activeTab === 'trending' && activeCat === 'all' && !searchQuery;
+    const params = new URLSearchParams({
+      tab: activeTab,
+      category: activeCat,
+      q: searchQuery,
+      page: String(currentPage),
+      limit: '12'
+    });
+    if (activeTab === 'trending') params.set('seed', String(sessionFeedSeed));
     try {
       const res = await fetch(`/api/posts?${params.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       if (!data || !data.ok) return;
-      loadedPosts = reset ? data.posts : [...loadedPosts, ...data.posts];
+      if (reset) {
+        loadedPosts = data.posts;
+      } else {
+        const seen = new Set(loadedPosts.map((x) => x.id));
+        loadedPosts = [...loadedPosts, ...data.posts.filter((x) => !seen.has(x.id))];
+      }
+      hasMorePosts = Boolean(data.hasMore);
       if (isDefaultFeed) {
         try { localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(data.posts)); } catch {}
       }
       renderFeed();
-      if (el.loadMoreBtn) el.loadMoreBtn.classList.toggle('hidden', !data.hasMore);
-    } catch {}
+      if (el.loadMoreBtn) el.loadMoreBtn.classList.toggle('hidden', !hasMorePosts);
+    } catch {} finally {
+      isFetchingPosts = false;
+    }
   }
 
   function renderDetailReactions(post) {
@@ -908,6 +947,40 @@
   function buildCommentNode(c) {
     const box = document.createElement('div');
     box.className = 'comment-item';
+
+    const head = document.createElement('div');
+    head.className = 'comment-head';
+    const isMemberCmt = Boolean(c.isVerifiedAuthor && c.authorUsername);
+    const authorWrap = document.createElement('div');
+    authorWrap.className = `comment-author-wrap${isMemberCmt ? ' is-clickable' : ''}`;
+    if (isMemberCmt) {
+      const av = document.createElement('span');
+      av.className = 'comment-av-sm';
+      av.innerHTML = avatarSvg(c.authorAvatar || 'boy');
+      authorWrap.appendChild(av);
+    }
+    const nameEl = document.createElement('span');
+    nameEl.className = 'comment-author-name';
+    nameEl.textContent = c.authorTag || 'নামহীন';
+    if (isMemberCmt) {
+      const vdot = document.createElement('span');
+      vdot.className = 'member-vdot';
+      vdot.textContent = '✓';
+      nameEl.appendChild(vdot);
+      authorWrap.title = lang === 'bn' ? 'প্রোফাইল দেখুন ও মেসেজ করুন' : 'View profile & message';
+      authorWrap.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openPublicProfile(c.authorUsername);
+      });
+    }
+    authorWrap.appendChild(nameEl);
+
+    const timeEl = document.createElement('span');
+    timeEl.className = 'comment-time';
+    timeEl.textContent = formatRelativeTime(c.createdAt);
+    head.appendChild(authorWrap);
+    head.appendChild(timeEl);
+
     const txt = document.createElement('div');
     txt.className = 'comment-body';
     if (c.replyTo) {
@@ -920,17 +993,16 @@
 
     const foot = document.createElement('div');
     foot.className = 'comment-foot';
-    const meta = document.createElement('div');
-    meta.className = 'comment-meta';
-    meta.textContent = `${c.authorTag || 'নামহীন'} · ${formatRelativeTime(c.createdAt)}`;
+    const spacer = document.createElement('span');
     const repBtn = document.createElement('button');
     repBtn.type = 'button';
     repBtn.className = 'comment-reply-btn';
     repBtn.textContent = lang === 'bn' ? 'রিপ্লাই' : 'Reply';
     repBtn.addEventListener('click', () => setReplyTarget(c));
-    foot.appendChild(meta);
+    foot.appendChild(spacer);
     foot.appendChild(repBtn);
 
+    box.appendChild(head);
     box.appendChild(txt);
     box.appendChild(foot);
     return box;
@@ -1464,11 +1536,14 @@
         </div>
         ${p.title ? `<div class="mypost-title">${escHtml(p.title)}</div>` : ''}
         <div class="mypost-body">${escHtml(p.body.length > 180 ? p.body.slice(0, 180) + '…' : p.body)}</div>
+        <div class="mypost-react-mount"></div>
         <div class="mypost-actions">
-          ${!isPending ? `<button type="button" class="btn-outline sm" data-act="open">${lang === 'bn' ? 'দেখুন' : 'View'}</button>` : ''}
+          ${!isPending ? `<button type="button" class="btn-outline sm" data-act="open">${t('commentsLabel')} (${p.commentCount || 0})</button>` : ''}
           <button type="button" class="btn-outline sm" data-act="story">${t('shareStory')}</button>
           <button type="button" class="btn-ghost" data-act="del" style="color:var(--danger);margin-left:auto;">${lang === 'bn' ? 'ডিলিট' : 'Delete'}</button>
         </div>`;
+      const reactMount = item.querySelector('.mypost-react-mount');
+      if (reactMount && !isPending) reactMount.appendChild(buildReactionsBar(p));
       const openBtn = item.querySelector('[data-act="open"]');
       if (openBtn) openBtn.onclick = () => openPostDetail(p.id);
       item.querySelector('[data-act="story"]').onclick = () => openStoryCardModal(p);
@@ -1493,6 +1568,27 @@
     });
   }
 
+  const GUEST_CMTS_KEY = 'mk_my_comment_ids';
+  const GUEST_NOTIFS_KEY = 'mk_guest_notifs';
+  function getMyCommentIds() {
+    try { const a = JSON.parse(localStorage.getItem(GUEST_CMTS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+  }
+  function rememberMyCommentId(cid) {
+    if (!cid) return;
+    const arr = getMyCommentIds();
+    if (!arr.includes(cid)) {
+      arr.unshift(cid);
+      if (arr.length > 120) arr.length = 120;
+      try { localStorage.setItem(GUEST_CMTS_KEY, JSON.stringify(arr)); } catch {}
+    }
+  }
+  function getGuestNotifs() {
+    try { const a = JSON.parse(localStorage.getItem(GUEST_NOTIFS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+  }
+  function saveGuestNotifs(arr) {
+    try { localStorage.setItem(GUEST_NOTIFS_KEY, JSON.stringify(arr.slice(0, 40))); } catch {}
+  }
+
   function updateNotifBadge(count) {
     const n = Math.max(0, Number(count) || 0);
     if (el.notifBadge) {
@@ -1503,10 +1599,12 @@
 
   function renderAuthState() {
     const loggedIn = Boolean(currentUser && authToken);
+    const gNotifs = getGuestNotifs();
+    const gUnread = gNotifs.filter((n) => n && !n.read).length;
     if (el.openAuthBtn) el.openAuthBtn.classList.toggle('hidden', loggedIn);
-    if (el.notifBtn) el.notifBtn.classList.toggle('hidden', !loggedIn);
+    if (el.notifBtn) el.notifBtn.classList.toggle('hidden', !loggedIn && gNotifs.length === 0);
     if (el.userChipBtn) el.userChipBtn.classList.toggle('hidden', !loggedIn);
-    if (!loggedIn) updateNotifBadge(0);
+    if (!loggedIn) updateNotifBadge(gUnread);
     else updateNotifBadge(currentUser.unreadNotifs || 0);
     if (el.chatAuthGate) el.chatAuthGate.classList.add('hidden');
     if (el.chatMemberBox) el.chatMemberBox.classList.remove('hidden');
@@ -1600,37 +1698,26 @@
     });
   }
 
-  async function openNotifModal() {
-    if (!authToken || !currentUser) return;
-    showModal(el.notifModal);
-    if (el.notifListBody) {
-      el.notifListBody.innerHTML = `<p class="safety-note" style="text-align:center;padding:20px 0;">${lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}</p>`;
+  function renderNotifItems(list, isGuestMode = false) {
+    if (!el.notifListBody) return;
+    el.notifListBody.innerHTML = '';
+    if (!list.length) {
+      el.notifListBody.innerHTML = `<p class="safety-note" style="text-align:center;padding:24px 0;">${lang === 'bn' ? 'এখনো কোনো নোটিফিকেশন নেই।' : 'No notifications yet.'}</p>`;
+      return;
     }
-    try {
-      const res = await fetch('/api/notifications', {
-        headers: { Authorization: `Bearer ${authToken}` },
-        cache: 'no-store'
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) return;
-      const list = Array.isArray(data.notifications) ? data.notifications : [];
-      if (currentUser) currentUser.unreadNotifs = data.unreadCount || 0;
-      updateNotifBadge(data.unreadCount || 0);
-      if (!el.notifListBody) return;
-      el.notifListBody.innerHTML = '';
-      if (!list.length) {
-        el.notifListBody.innerHTML = `<p class="safety-note" style="text-align:center;padding:24px 0;">${lang === 'bn' ? 'এখনো কোনো নোটিফিকেশন নেই।' : 'No notifications yet.'}</p>`;
-        return;
-      }
-      list.forEach((n) => {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = `notif-item${n.read ? '' : ' unread'}`;
-        item.innerHTML = `<span class="notif-item-text">${escHtml(n.text)}</span><span class="notif-item-time">${escHtml(formatRelativeTime(n.createdAt))}</span>`;
-        item.addEventListener('click', async () => {
-          if (!n.read) {
-            n.read = true;
-            item.classList.remove('unread');
+    list.forEach((n) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = `notif-item${n.read ? '' : ' unread'}`;
+      item.innerHTML = `<span class="notif-item-text">${escHtml(n.text)}</span><span class="notif-item-time">${escHtml(formatRelativeTime(n.createdAt))}</span>`;
+      item.addEventListener('click', async () => {
+        if (!n.read) {
+          n.read = true;
+          item.classList.remove('unread');
+          if (isGuestMode) {
+            saveGuestNotifs(list);
+            updateNotifBadge(list.filter((x) => x && !x.read).length);
+          } else if (authToken) {
             try {
               const r = await fetch('/api/notifications/read', {
                 method: 'POST',
@@ -1644,23 +1731,47 @@
               }
             } catch {}
           }
-          hideModal(el.notifModal);
-          if (n.type === 'dm' && n.fromUsername) {
-            openFriendDm({
-              username: n.fromUsername,
-              displayName: n.fromDisplayName || n.fromUsername,
-              avatar: n.fromAvatar || 'boy'
-            });
-          } else if (n.type === 'friend_request') {
-            switchView('friends');
-            switchProfileTab('friends');
-          } else if (n.postId) {
-            switchView('wall');
-            openPostDetail(n.postId);
-          }
-        });
-        el.notifListBody.appendChild(item);
+        }
+        hideModal(el.notifModal);
+        if (n.type === 'dm' && n.fromUsername) {
+          openFriendDm({
+            username: n.fromUsername,
+            displayName: n.fromDisplayName || n.fromUsername,
+            avatar: n.fromAvatar || 'boy'
+          });
+        } else if (n.type === 'friend_request') {
+          switchView('friends');
+          switchProfileTab('friends');
+        } else if (n.postId) {
+          switchView('wall');
+          openPostDetail(n.postId);
+        }
       });
+      el.notifListBody.appendChild(item);
+    });
+  }
+
+  async function openNotifModal() {
+    showModal(el.notifModal);
+    if (!authToken || !currentUser) {
+      const gList = getGuestNotifs();
+      renderNotifItems(gList, true);
+      return;
+    }
+    if (el.notifListBody) {
+      el.notifListBody.innerHTML = `<p class="safety-note" style="text-align:center;padding:20px 0;">${lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}</p>`;
+    }
+    try {
+      const res = await fetch('/api/notifications', {
+        headers: { Authorization: `Bearer ${authToken}` },
+        cache: 'no-store'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      const list = Array.isArray(data.notifications) ? data.notifications : [];
+      if (currentUser) currentUser.unreadNotifs = data.unreadCount || 0;
+      updateNotifBadge(data.unreadCount || 0);
+      renderNotifItems(list, false);
     } catch {}
   }
 
@@ -1669,7 +1780,13 @@
   if (el.notifModal) el.notifModal.addEventListener('click', (e) => { if (e.target === el.notifModal) hideModal(el.notifModal); });
   if (el.markAllReadBtn) {
     el.markAllReadBtn.addEventListener('click', async () => {
-      if (!authToken) return;
+      if (!authToken || !currentUser) {
+        const gList = getGuestNotifs().map((x) => ({ ...x, read: true }));
+        saveGuestNotifs(gList);
+        updateNotifBadge(0);
+        if (el.notifListBody) el.notifListBody.querySelectorAll('.notif-item.unread').forEach((x) => x.classList.remove('unread'));
+        return;
+      }
       try {
         await fetch('/api/notifications/read', {
           method: 'POST',
@@ -1737,10 +1854,6 @@
       if (el.pubProfMeta) {
         const parts = [`<span class="${p.online ? 'dot-on' : 'dot-off'}"></span>${p.online ? (lang === 'bn' ? 'এখন অনলাইন' : 'Online now') : (lang === 'bn' ? 'অফলাইন' : 'Offline')}`];
         if (p.city) parts.push(escHtml(p.city));
-        if (p.birthYear) {
-          const age = Math.max(18, new Date().getFullYear() - Number(p.birthYear));
-          parts.push(lang === 'bn' ? `বয়স ${age}` : `Age ${age}`);
-        }
         el.pubProfMeta.innerHTML = parts.join(' · ');
       }
       if (el.pubProfBio) {
@@ -1749,6 +1862,31 @@
       }
       if (el.pubProfPosts) el.pubProfPosts.textContent = String(p.postsCount || 0);
       if (el.pubProfFriends) el.pubProfFriends.textContent = String(p.friendsCount || 0);
+      if (el.pubProfPostsWrap && el.pubProfPostsList) {
+        const mPosts = Array.isArray(data.posts) ? data.posts : [];
+        el.pubProfPostsList.innerHTML = '';
+        el.pubProfPostsWrap.classList.toggle('hidden', mPosts.length === 0);
+        if (el.pubProfPostsHead) {
+          el.pubProfPostsHead.textContent = lang === 'bn' ? `পোস্টসমূহ (${mPosts.length})` : `Posts (${mPosts.length})`;
+        }
+        mPosts.forEach((mp) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'pub-prof-post-item';
+          const r = mp.reactions || {};
+          const rSum = (r.heart || 0) + (r.hug || 0) + (r.insight || 0) + (r.wow || 0);
+          item.innerHTML = `
+            ${mp.title ? `<div class="pub-prof-post-title">${escHtml(mp.title)}</div>` : ''}
+            <div class="pub-prof-post-body">${escHtml(mp.body)}</div>
+            <div class="pub-prof-post-meta">${escHtml(formatRelativeTime(mp.createdAt))} · ❤️ ${rSum} · 💬 ${mp.commentCount || 0}</div>`;
+          item.addEventListener('click', () => {
+            closePublicProfile();
+            switchView('wall');
+            openPostDetail(mp.id);
+          });
+          el.pubProfPostsList.appendChild(item);
+        });
+      }
       updatePubProfActionBtn();
       showModal(el.publicProfileModal);
     } catch {}
@@ -1903,10 +2041,9 @@
       });
     });
   }
-  // Populate Birth Year selector (18+ years)
+  // Populate Birth Year selector (2015 down to 1945 — Only Me private)
   if (el.editBirthYear) {
-    const maxY = new Date().getFullYear() - 18;
-    for (let y = maxY; y >= 1945; y--) {
+    for (let y = 2015; y >= 1945; y--) {
       const opt = document.createElement('option');
       opt.value = String(y);
       opt.textContent = String(y);
@@ -2278,6 +2415,30 @@
         const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
         renderDetailModal(activeDetailPost, false);
         if (bodyEl) bodyEl.scrollTop = prevScroll;
+      }
+    }
+    // Notify anonymous (guest) commenters live when someone replies to their comment!
+    if (!authToken && !currentUser) {
+      const myIds = getMyCommentIds();
+      const targetId = d.comment.repliedToCommentId || d.comment.parentId;
+      if (targetId && myIds.includes(targetId) && !myIds.includes(d.comment.id)) {
+        const gList = getGuestNotifs();
+        if (!gList.some((x) => x.id === `gr_${d.comment.id}`)) {
+          const snip = String(d.comment.body || '').slice(0, 52);
+          gList.unshift({
+            id: `gr_${d.comment.id}`,
+            type: 'comment',
+            postId: d.postId,
+            text: `↩️ ${d.comment.authorTag || 'নামহীন'} আপনার কমেন্টে রিপ্লাই দিয়েছেন: "${snip}${String(d.comment.body || '').length > 52 ? '…' : ''}"`,
+            read: false,
+            createdAt: Date.now()
+          });
+          saveGuestNotifs(gList);
+          if (el.notifBtn) el.notifBtn.classList.remove('hidden');
+          updateNotifBadge(gList.filter((x) => x && !x.read).length);
+          playUiSound('react');
+          showToast(lang === 'bn' ? '↩️ কেউ আপনার কমেন্টে রিপ্লাই দিয়েছেন!' : '↩️ Someone replied to your comment!');
+        }
       }
     }
   });
@@ -2766,6 +2927,16 @@
     });
   }
   if (el.loadMoreBtn) el.loadMoreBtn.addEventListener('click', () => { currentPage += 1; fetchPosts(false); });
+  // Facebook-style Infinite Scroll: auto-load next batch of posts smoothly as user scrolls near bottom
+  if ('IntersectionObserver' in window && el.loadMoreBtn) {
+    const feedObserver = new IntersectionObserver((entries) => {
+      if (entries.some((en) => en.isIntersecting) && activeView === 'wall' && hasMorePosts && !isFetchingPosts) {
+        currentPage += 1;
+        fetchPosts(false);
+      }
+    }, { rootMargin: '420px 0px' });
+    feedObserver.observe(el.loadMoreBtn);
+  }
 
   function syncWriteAuthorLock() {
     if (!el.postAuthorInput) return;
@@ -2877,7 +3048,7 @@
             ? 'আপনার পোস্টটি জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলেই ওয়ালে দেখাবে।'
             : 'Post submitted! It will appear on the wall once approved by Admin.');
         } else {
-          loadedPosts.unshift(data.post);
+          if (!loadedPosts.some((x) => x.id === data.post.id)) loadedPosts.unshift(data.post);
           switchView('wall');
           renderFeed();
           showToast(t('posted'));
@@ -2893,7 +3064,9 @@
     el.commentForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!activeDetailPost) return;
+      if (el.submitCommentBtn && el.submitCommentBtn.disabled) return;
       if (el.commentErrorMsg) el.commentErrorMsg.classList.add('hidden');
+      if (el.submitCommentBtn) el.submitCommentBtn.disabled = true;
       try {
         const commentHeaders = { 'Content-Type': 'application/json' };
         if (authToken) commentHeaders.Authorization = `Bearer ${authToken}`;
@@ -2913,14 +3086,25 @@
         el.commentBodyInput.value = '';
         clearReplyTarget();
         playUiSound('reply');
-        activeDetailPost.comments = [...(activeDetailPost.comments || []), data.comment];
+        rememberMyCommentId(data.comment && data.comment.id);
+        if (!Array.isArray(activeDetailPost.comments)) activeDetailPost.comments = [];
+        if (data.comment && !activeDetailPost.comments.some((c) => c.id === data.comment.id)) {
+          activeDetailPost.comments.push(data.comment);
+        }
         activeDetailPost.commentCount = data.commentCount;
         const inFeed = loadedPosts.find((p) => p.id === activeDetailPost.id);
-        if (inFeed) inFeed.commentCount = data.commentCount;
-        renderDetailModal(activeDetailPost);
+        if (inFeed) {
+          inFeed.commentCount = data.commentCount;
+          if (Array.isArray(inFeed.comments) && data.comment && !inFeed.comments.some((c) => c.id === data.comment.id)) {
+            inFeed.comments.push(data.comment);
+          }
+        }
+        renderDetailModal(activeDetailPost, false);
         renderFeed();
         showToast(t('commented'));
-      } catch {}
+      } catch {} finally {
+        if (el.submitCommentBtn) el.submitCommentBtn.disabled = false;
+      }
     });
   }
 

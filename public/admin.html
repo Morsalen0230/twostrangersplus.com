@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>Two Strangers+ · Admin Control</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=27" />
+  <link rel="stylesheet" href="/styles.css?v=32" />
   <style>
     .adm-shell { max-width: 980px; margin: 24px auto; padding: 0 16px 48px; }
     .adm-card { background: var(--card); border: 1px solid var(--border-strong); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
@@ -85,12 +85,12 @@
         <div class="adm-stat live-card">
           <span>এখন চ্যাট করছে (Chatting)</span>
           <strong id="stChatting" style="color:#38bdf8;">0</strong>
-          <small id="stChatRooms">0 active rooms</small>
+          <small id="stChatRooms">0 active rooms · Q: 0</small>
         </div>
         <div class="adm-stat">
-          <span>চ্যাট পার্টনার খুঁজছে</span>
-          <strong id="stQueue">0</strong>
-          <small>Waiting in queue</small>
+          <span>অ্যাপ ইনস্টল (App)</span>
+          <strong id="stAppInstalls" style="color:#10b981;">0</strong>
+          <small id="stTodayAppInstalls">আজ ইনস্টল: 0</small>
         </div>
         <div class="adm-stat">
           <span>আজকের ভিজিটর (Today)</span>
@@ -138,6 +138,9 @@
       </div>
 
       <div id="postsList" class="adm-list"></div>
+      <div id="admLoadMoreWrap" class="hidden" style="text-align:center;margin-top:16px;">
+        <button type="button" id="admLoadMoreBtn" class="adm-btn accent" style="height:38px;padding:0 22px;">আরও ৪০টি দেখুন (See More)</button>
+      </div>
     </div>
   </main>
 
@@ -145,6 +148,10 @@
     (() => {
       let pin = sessionStorage.getItem('mk_admin_pin') || '';
       let filter = 'all';
+      let admPage = 1;
+      let admHasMore = false;
+      let admLoadedCount = 0;
+      let admTotalCount = 0;
       let didInitialAutoPick = false;
       let requireApproval = true;
       const $ = (id) => document.getElementById(id);
@@ -162,8 +169,9 @@
       function renderStatsOnly(st) {
         $('stLiveOnline').textContent = st.liveOnline || 0;
         $('stChatting').textContent = st.chattingUsers || 0;
-        $('stChatRooms').textContent = `${st.activeRooms || 0} active rooms`;
-        $('stQueue').textContent = st.waitingInQueue || 0;
+        $('stChatRooms').textContent = `${st.activeRooms || 0} rooms · Q: ${st.waitingInQueue || 0}`;
+        $('stAppInstalls').textContent = st.appInstalls || 0;
+        $('stTodayAppInstalls').textContent = `আজ ইনস্টল: ${st.todayAppInstalls || 0}`;
         $('stTodayUnique').textContent = st.todayUniqueVisitors || 0;
         $('stTodayVisits').textContent = `${st.todayVisits || 0} visits today`;
         $('stTotalVisits').textContent = st.totalVisits || 0;
@@ -188,15 +196,50 @@
       }
       setInterval(pollStatsQuietly, 5000);
 
-      async function loadAll() {
+      function appendPostRows(listEl, rows) {
+        rows.forEach((p) => {
+          const isPending = p.status === 'pending';
+          const row = document.createElement('div');
+          row.className = `adm-row${isPending ? ' is-pending' : ''}`;
+          row.innerHTML = `
+            <div class="adm-row-top">
+              <span>
+                <span class="adm-badge ${isPending ? 'pending' : 'approved'}">${isPending ? 'Pending' : 'Live'}</span>
+                ${p.autoFlagged ? '<span class="adm-badge" style="background:rgba(239,68,68,0.18);color:#f87171;">Auto-Flagged</span>' : ''}
+                <strong>#${esc(p.id)}</strong> · ${esc(p.category)} · ${esc(p.authorTag)} · Reports: <strong style="color:${p.reports ? '#f87171' : 'inherit'}">${p.reports}</strong>
+                ${p.pinned ? '· PINNED' : ''} ${p.hidden ? '· HIDDEN' : ''}
+              </span>
+              <span>${esc(p.ipMask || 'seed')}</span>
+            </div>
+            ${p.title ? `<div style="font-weight:700;color:var(--heading);">${esc(p.title)}</div>` : ''}
+            <div class="adm-row-body">${esc(p.body)}</div>
+            <div class="adm-row-btns">
+              ${isPending ? `<button type="button" class="adm-btn approve" data-act="approve">Approve &amp; Publish</button>` : ''}
+              <button type="button" class="adm-btn" data-act="pin">${p.pinned ? 'Unpin' : 'Pin'}</button>
+              <button type="button" class="adm-btn" data-act="hide">${p.hidden ? 'Unhide' : 'Hide'}</button>
+              ${p.ipHash ? `<button type="button" class="adm-btn danger" data-act="ban">Ban IP (24h)</button>` : ''}
+              <button type="button" class="adm-btn danger" data-act="del">${isPending ? 'Reject & Delete' : 'Delete'}</button>
+            </div>`;
+          const appBtn = row.querySelector('[data-act="approve"]');
+          if (appBtn) appBtn.onclick = async () => { await api(`/api/admin/posts/${p.id}/approve`, { method: 'POST' }); loadAll(true); };
+          row.querySelector('[data-act="pin"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/pin`, { method: 'POST' }); loadAll(true); };
+          row.querySelector('[data-act="hide"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/hide`, { method: 'POST' }); loadAll(true); };
+          row.querySelector('[data-act="del"]').onclick = async () => { if (confirm('Delete permanently?')) { await api(`/api/admin/posts/${p.id}`, { method: 'DELETE' }); loadAll(true); } };
+          const banBtn = row.querySelector('[data-act="ban"]');
+          if (banBtn) banBtn.onclick = async () => { await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: p.ipHash, ipMask: p.ipMask, hours: 24 }) }); loadAll(true); };
+          listEl.appendChild(row);
+        });
+      }
+
+      async function loadAll(reset = true) {
         try {
+          if (reset) { admPage = 1; admLoadedCount = 0; }
           const st = await api('/api/admin/stats');
           if (!didInitialAutoPick) {
             didInitialAutoPick = true;
             filter = (st.pendingCount || 0) > 0 ? 'pending' : 'all';
             document.querySelectorAll('[data-filter]').forEach((x) => x.classList.toggle('accent', x.getAttribute('data-filter') === filter));
           }
-          const pl = await api(`/api/admin/posts?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent($('admSearch').value.trim())}`);
           $('loginBox').classList.add('hidden');
           $('panelBox').classList.remove('hidden');
           renderStatsOnly(st);
@@ -210,9 +253,12 @@
             : 'New posts publish immediately without Admin review.';
 
           const list = $('postsList');
-          list.innerHTML = '';
+          const moreWrap = $('admLoadMoreWrap');
+          const moreBtn = $('admLoadMoreBtn');
+          if (reset) list.innerHTML = '';
 
           if (filter === 'users') {
+            if (moreWrap) moreWrap.classList.add('hidden');
             const uData = await api(`/api/admin/users?q=${encodeURIComponent($('admSearch').value.trim())}`);
             const users = uData.users || [];
             if (!users.length) {
@@ -241,6 +287,7 @@
           }
 
           if (filter === 'bans') {
+            if (moreWrap) moreWrap.classList.add('hidden');
             const bData = await api('/api/admin/bans');
             const bans = bData.bans || [];
             if (!bans.length) {
@@ -261,50 +308,29 @@
                 </div>`;
               row.querySelector('[data-act="unban"]').onclick = async () => {
                 await api('/api/admin/unban', { method: 'POST', body: JSON.stringify({ ipHash: b.ipHash }) });
-                loadAll();
+                loadAll(true);
               };
               list.appendChild(row);
             });
             return;
           }
 
+          const pl = await api(`/api/admin/posts?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent($('admSearch').value.trim())}&page=${admPage}&limit=40`);
           const rows = pl.posts || [];
-          if (!rows.length) {
+          admHasMore = Boolean(pl.hasMore);
+          admTotalCount = Number(pl.total) || rows.length;
+          admLoadedCount += rows.length;
+
+          if (reset && !rows.length) {
+            if (moreWrap) moreWrap.classList.add('hidden');
             list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">No posts in this view.</div>';
             return;
           }
-          rows.forEach((p) => {
-            const isPending = p.status === 'pending';
-            const row = document.createElement('div');
-            row.className = `adm-row${isPending ? ' is-pending' : ''}`;
-            row.innerHTML = `
-              <div class="adm-row-top">
-                <span>
-                  <span class="adm-badge ${isPending ? 'pending' : 'approved'}">${isPending ? 'Pending' : 'Live'}</span>
-                  ${p.autoFlagged ? '<span class="adm-badge" style="background:rgba(239,68,68,0.18);color:#f87171;">Auto-Flagged</span>' : ''}
-                  <strong>#${esc(p.id)}</strong> · ${esc(p.category)} · ${esc(p.authorTag)} · Reports: <strong style="color:${p.reports ? '#f87171' : 'inherit'}">${p.reports}</strong>
-                  ${p.pinned ? '· PINNED' : ''} ${p.hidden ? '· HIDDEN' : ''}
-                </span>
-                <span>${esc(p.ipMask || 'seed')}</span>
-              </div>
-              ${p.title ? `<div style="font-weight:700;color:var(--heading);">${esc(p.title)}</div>` : ''}
-              <div class="adm-row-body">${esc(p.body)}</div>
-              <div class="adm-row-btns">
-                ${isPending ? `<button type="button" class="adm-btn approve" data-act="approve">Approve &amp; Publish</button>` : ''}
-                <button type="button" class="adm-btn" data-act="pin">${p.pinned ? 'Unpin' : 'Pin'}</button>
-                <button type="button" class="adm-btn" data-act="hide">${p.hidden ? 'Unhide' : 'Hide'}</button>
-                ${p.ipHash ? `<button type="button" class="adm-btn danger" data-act="ban">Ban IP (24h)</button>` : ''}
-                <button type="button" class="adm-btn danger" data-act="del">${isPending ? 'Reject & Delete' : 'Delete'}</button>
-              </div>`;
-            const appBtn = row.querySelector('[data-act="approve"]');
-            if (appBtn) appBtn.onclick = async () => { await api(`/api/admin/posts/${p.id}/approve`, { method: 'POST' }); loadAll(); };
-            row.querySelector('[data-act="pin"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/pin`, { method: 'POST' }); loadAll(); };
-            row.querySelector('[data-act="hide"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/hide`, { method: 'POST' }); loadAll(); };
-            row.querySelector('[data-act="del"]').onclick = async () => { if (confirm('Delete permanently?')) { await api(`/api/admin/posts/${p.id}`, { method: 'DELETE' }); loadAll(); } };
-            const banBtn = row.querySelector('[data-act="ban"]');
-            if (banBtn) banBtn.onclick = async () => { await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: p.ipHash, ipMask: p.ipMask, hours: 24 }) }); loadAll(); };
-            list.appendChild(row);
-          });
+          appendPostRows(list, rows);
+          if (moreWrap && moreBtn) {
+            moreWrap.classList.toggle('hidden', !admHasMore);
+            moreBtn.textContent = `আরও ৪০টি দেখুন (See More · ${admLoadedCount} / ${admTotalCount})`;
+          }
         } catch {
           sessionStorage.removeItem('mk_admin_pin');
           $('loginBox').classList.remove('hidden');
@@ -313,6 +339,12 @@
           $('pinErr').classList.remove('hidden');
         }
       }
+
+      $('admLoadMoreBtn').addEventListener('click', () => {
+        if (!admHasMore) return;
+        admPage += 1;
+        loadAll(false);
+      });
 
       $('pinForm').addEventListener('submit', (e) => {
         e.preventDefault();

@@ -65,7 +65,7 @@ const VISITS_FILE = resolveDataFile('visits.json');
 function getBdDayKey() {
   return new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
 }
-let visitStats = { dayKey: getBdDayKey(), todayVisits: 0, totalVisits: 0 };
+let visitStats = { dayKey: getBdDayKey(), todayVisits: 0, totalVisits: 0, todayAppInstalls: 0, appInstalls: 0 };
 const todayUniqueIps = new Set();
 const sessionLastSeen = new Map(); // ipHash -> lastCountedTs
 let visitsDirty = false;
@@ -74,8 +74,10 @@ try {
     const sv = JSON.parse(fs.readFileSync(VISITS_FILE, 'utf8'));
     if (sv && typeof sv === 'object') {
       visitStats.totalVisits = Number(sv.totalVisits) || 0;
+      visitStats.appInstalls = Number(sv.appInstalls) || 0;
       if (sv.dayKey === getBdDayKey()) {
         visitStats.todayVisits = Number(sv.todayVisits) || 0;
+        visitStats.todayAppInstalls = Number(sv.todayAppInstalls) || 0;
         if (Array.isArray(sv.todayIps)) sv.todayIps.forEach((h) => todayUniqueIps.add(h));
       }
     }
@@ -88,6 +90,8 @@ function saveVisitsToDisk(sync = false) {
     dayKey: visitStats.dayKey,
     todayVisits: visitStats.todayVisits,
     totalVisits: visitStats.totalVisits,
+    todayAppInstalls: visitStats.todayAppInstalls,
+    appInstalls: visitStats.appInstalls,
     todayIps: Array.from(todayUniqueIps).slice(-25000)
   });
   try {
@@ -102,6 +106,7 @@ function recordVisit(ipHash) {
   if (visitStats.dayKey !== curDay) {
     visitStats.dayKey = curDay;
     visitStats.todayVisits = 0;
+    visitStats.todayAppInstalls = 0;
     todayUniqueIps.clear();
     sessionLastSeen.clear();
     visitsDirty = true;
@@ -950,9 +955,9 @@ function computeTrendingScore(p) {
   const r = p.reactions || {};
   const totalReacts = (r.heart || 0) + (r.hug || 0) + (r.insight || 0) + (r.wow || 0);
   const commentWeight = (Array.isArray(p.comments) ? p.comments.length : 0) * 3;
-  const ageHours = Math.max(0.2, (Date.now() - (p.createdAt || Date.now())) / (3600 * 1000));
-  const freshBoost = ageHours < 6 ? Math.round((6 - ageHours) * 70) : 0;
-  return (totalReacts + commentWeight + freshBoost + 1) / Math.pow(ageHours + 1.5, 1.15);
+  const ageHours = Math.max(0.5, (Date.now() - (p.createdAt || Date.now())) / (3600 * 1000));
+  const freshBonus = totalReacts >= 3 && ageHours < 12 ? Math.round((12 - ageHours) * 12) : 0;
+  return (totalReacts * 2.5 + commentWeight * 2 + freshBonus + 1) / Math.pow(ageHours + 6, 0.75);
 }
 
 function toPublicPost(p, includeComments = false) {
@@ -980,14 +985,22 @@ function toPublicPost(p, includeComments = false) {
     createdAt: p.createdAt
   };
   if (includeComments) {
-    base.comments = (Array.isArray(p.comments) ? p.comments : []).map((c) => ({
-      id: c.id,
-      parentId: c.parentId || null,
-      replyTo: c.replyTo || '',
-      body: c.body,
-      authorTag: c.authorTag || 'নামহীন',
-      createdAt: c.createdAt
-    }));
+    base.comments = (Array.isArray(p.comments) ? p.comments : []).map((c) => {
+      const cuLower = c.authorUsername ? String(c.authorUsername).toLowerCase() : '';
+      const cu = cuLower ? usersByUsername.get(cuLower) : null;
+      return {
+        id: c.id,
+        parentId: c.parentId || null,
+        repliedToCommentId: c.repliedToCommentId || null,
+        replyTo: c.replyTo || '',
+        body: c.body,
+        authorTag: c.authorTag || 'নামহীন',
+        isVerifiedAuthor: Boolean(cu),
+        authorUsername: cu ? cu.username : '',
+        authorAvatar: cu ? normalizeAvatar(cu.avatar, cu.username) : '',
+        createdAt: c.createdAt
+      };
+    });
   }
   return base;
 }
@@ -1040,24 +1053,38 @@ app.get('/', (req, res) => {
   return sendFastHtml(req, res, null, 'public, max-age=60, s-maxage=7200, stale-while-revalidate=86400');
 });
 
+function isPostIndexable(p) {
+  if (!isPostPublic(p) || p.autoFlagged) return false;
+  const cleanBody = String(p.body || '').replace(/\s+/g, ' ').trim();
+  return cleanBody.length >= 25 && !needsManualReview(`${p.title || ''} ${cleanBody}`);
+}
+
 // Dynamic SEO-rendered single confession permalink (/post/:id)
 app.get('/post/:id', (req, res) => {
   const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
   if (!post) {
     res.status(404);
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     return sendFastHtml(req, res, null, 'no-cache');
   }
-  const pageTitle = post.title ? `${post.title} — ${SITE_NAME}` : `Story #${post.id} — ${SITE_NAME}`;
-  const snippet = post.body.slice(0, 155).replace(/\s+/g, ' ');
+  const indexable = isPostIndexable(post);
+  if (!indexable) res.setHeader('X-Robots-Tag', 'noindex, follow');
+  const pageTitle = post.title ? `${post.title} — ${SITE_NAME}` : `${post.body.slice(0, 56).replace(/\s+/g, ' ')} — ${SITE_NAME}`;
+  const snippet = post.body.slice(0, 158).replace(/\s+/g, ' ');
   const canonical = `${SITE_URL}/post/${encodeURIComponent(post.id)}`;
-  const html = rawIndexHtml
+  const ssrArticle = `<article class="post-card"><div class="card-top"><div class="card-author-line"><div class="card-author-stack"><span class="card-author">${escapeHtml(post.authorTag || 'নামহীন')}</span></div></div></div>${post.title ? `<h1 class="card-title">${escapeHtml(post.title)}</h1>` : ''}<p class="card-body">${escapeHtml(post.body)}</p></article>`;
+  let html = rawIndexHtml
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(pageTitle)}</title>`)
     .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escapeHtml(snippet)}" />`)
     .replace(/<link rel="canonical" href="[^"]*" \/>/, `<link rel="canonical" href="${canonical}" />`)
     .replace(/<meta property="og:title" content="[^"]*" \/>/, `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`)
     .replace(/<meta property="og:description" content="[^"]*" \/>/, `<meta property="og:description" content="${escapeHtml(snippet)}" />`)
     .replace(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${canonical}" />`)
-    .replace('data-initial-post=""', `data-initial-post="${escapeHtml(post.id)}"`);
+    .replace('data-initial-post=""', `data-initial-post="${escapeHtml(post.id)}"`)
+    .replace('<section id="feedGrid" class="feed-stream" aria-live="polite"></section>', `<section id="feedGrid" class="feed-stream" aria-live="polite">${ssrArticle}</section>`);
+  if (!indexable) {
+    html = html.replace(/<meta name="robots" content="[^"]*" \/>/, '<meta name="robots" content="noindex, follow" />');
+  }
   return sendFastHtml(req, res, html, 'no-cache');
 });
 
@@ -1087,8 +1114,8 @@ app.get('/sitemap.xml', (_req, res) => {
     priority: p === '/' ? '1.0' : '0.6'
   }));
   const postUrls = posts
-    .filter((p) => isPostPublic(p))
-    .slice(0, 500)
+    .filter((p) => isPostIndexable(p))
+    .slice(0, MAX_POSTS)
     .map((p) => ({
       loc: `${SITE_URL}/post/${encodeURIComponent(p.id)}`,
       lastmod: new Date(p.createdAt || Date.now()).toISOString().slice(0, 10),
@@ -1116,7 +1143,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 app.get('/api/posts', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   recordVisit(hashIp(getClientIp(req)));
-  const tab = String(req.query.tab || 'latest').toLowerCase();
+  const tab = String(req.query.tab || 'trending').toLowerCase();
   const category = String(req.query.category || 'all').toLowerCase();
   const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -1136,7 +1163,14 @@ app.get('/api/posts', (req, res) => {
   const sorted = [...list].sort((a, b) => {
     if (tab === 'latest') return (b.createdAt || 0) - (a.createdAt || 0);
     if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-    return computeTrendingScore(b) - computeTrendingScore(a);
+    const feedSeed = parseInt(req.query.seed, 10) || 0;
+    const jitter = (id) => {
+      if (!feedSeed) return 0;
+      let h = feedSeed;
+      for (let i = 0; i < id.length; i++) h = ((h << 5) - h + id.charCodeAt(i)) | 0;
+      return (Math.abs(h) % 45);
+    };
+    return (computeTrendingScore(b) + jitter(b.id)) - (computeTrendingScore(a) + jitter(a.id));
   });
 
   const total = sorted.length;
@@ -1167,6 +1201,9 @@ app.get('/api/posts/:id', (req, res) => {
   return res.json({ ok: true, post: toPublicPost(post, true) });
 });
 
+const lastPostTsByKey = new Map();
+const POST_COOLDOWN_MS = 60 * 1000; // Minimum 1 minute between posts
+
 app.post('/api/posts', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const ip = getClientIp(req);
@@ -1174,7 +1211,15 @@ app.post('/api/posts', (req, res) => {
   if (isIpBanned(ipHash)) {
     return res.status(403).json({ error: 'আপনার আইপি সাময়িকভাবে সীমিত করা হয়েছে (Temporarily restricted).' });
   }
-  if (!checkRateLimit(`post:${ipHash}`, 4, 10 * 60 * 1000)) {
+  const authUser = getUserByToken(extractBearer(req));
+  const cooldownKey = authUser ? `u:${authUser.username.toLowerCase()}` : `ip:${ipHash}`;
+  const lastPostTs = Math.max(lastPostTsByKey.get(cooldownKey) || 0, lastPostTsByKey.get(`ip:${ipHash}`) || 0);
+  const elapsed = Date.now() - lastPostTs;
+  if (lastPostTs && elapsed < POST_COOLDOWN_MS) {
+    const secLeft = Math.max(1, Math.ceil((POST_COOLDOWN_MS - elapsed) / 1000));
+    return res.status(429).json({ error: `আরেকটি পোস্ট করতে অনুগ্রহ করে ${secLeft} সেকেন্ড অপেক্ষা করুন (প্রতি ১ মিনিটে ১টি পোস্ট)।` });
+  }
+  if (!checkRateLimit(`post:${ipHash}`, 8, 15 * 60 * 1000)) {
     return res.status(429).json({ error: 'অনেক দ্রুত পোস্ট করছেন—কিছুক্ষণ পর আবার চেষ্টা করুন।' });
   }
 
@@ -1182,7 +1227,6 @@ app.post('/api/posts', (req, res) => {
   const rawTheme = String((req.body && req.body.theme) || 'none').trim().toLowerCase();
   const title = String((req.body && req.body.title) || '').trim().slice(0, 65);
   const body = String((req.body && req.body.body) || '').trim().slice(0, 1200);
-  const authUser = getUserByToken(extractBearer(req));
   const rawAuthor = String((req.body && (req.body.authorTag || req.body.alias)) || '').trim().slice(0, 32);
   // Logged-in users ALWAYS post with their account displayName (cannot spoof); guests can type any custom name
   const authorTag = authUser ? (authUser.displayName || authUser.username) : (rawAuthor || 'নামহীন');
@@ -1219,6 +1263,10 @@ app.post('/api/posts', (req, res) => {
   };
 
   posts.unshift(newPost);
+  const nowPostTs = Date.now();
+  lastPostTsByKey.set(cooldownKey, nowPostTs);
+  lastPostTsByKey.set(`ip:${ipHash}`, nowPostTs);
+  if (lastPostTsByKey.size > 10000) lastPostTsByKey.clear();
   if (posts.length > MAX_POSTS) posts.length = MAX_POSTS;
   savePostsToDisk(false);
   const pubPost = toPublicPost(newPost, false);
@@ -1279,8 +1327,10 @@ app.post('/api/posts/:id/comments', (req, res) => {
   const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
   if (!post) return res.status(404).json({ error: 'Post not found.' });
 
+  const commenter = getUserByToken(extractBearer(req));
   const body = String((req.body && req.body.body) || '').trim().slice(0, 500);
-  const authorTag = String((req.body && req.body.authorTag) || '').trim().slice(0, 28) || 'নামহীন';
+  const rawCmtAuthor = String((req.body && req.body.authorTag) || '').trim().slice(0, 28);
+  const authorTag = commenter ? (commenter.displayName || commenter.username) : (rawCmtAuthor || 'নামহীন');
   if (body.length < 3) return res.status(400).json({ error: 'কমপক্ষে ৩ অক্ষরের পরামর্শ বা কমেন্ট লিখুন।' });
 
   const err = validateContent(`${body} ${authorTag}`);
@@ -1292,23 +1342,29 @@ app.post('/api/posts/:id/comments', (req, res) => {
   }
 
   let parentId = null;
+  let repliedToCommentId = null;
   let replyTo = '';
+  let targetComment = null;
   const rawParentId = String((req.body && req.body.parentId) || '').trim().slice(0, 40);
   if (rawParentId) {
-    const target = post.comments.find((c) => c.id === rawParentId);
-    if (target) {
+    targetComment = post.comments.find((c) => c.id === rawParentId) || null;
+    if (targetComment) {
       // Keep threads cleanly 2 levels deep while preserving who is being replied to
-      parentId = target.parentId || target.id;
-      replyTo = String(target.authorTag || 'নামহীন').slice(0, 28);
+      parentId = targetComment.parentId || targetComment.id;
+      repliedToCommentId = targetComment.id;
+      replyTo = String(targetComment.authorTag || 'নামহীন').slice(0, 28);
     }
   }
 
   const comment = {
     id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     parentId,
+    repliedToCommentId,
     replyTo,
     body,
     authorTag,
+    authorUsername: commenter ? commenter.username : '',
+    isVerifiedAuthor: Boolean(commenter),
     ipHash,
     ipMask: maskIp(ip),
     createdAt: Date.now()
@@ -1318,19 +1374,38 @@ app.post('/api/posts/:id/comments', (req, res) => {
   const publicComment = {
     id: comment.id,
     parentId: comment.parentId,
+    repliedToCommentId: comment.repliedToCommentId,
     replyTo: comment.replyTo,
     body: comment.body,
     authorTag: comment.authorTag,
+    isVerifiedAuthor: Boolean(commenter),
+    authorUsername: commenter ? commenter.username : '',
+    authorAvatar: commenter ? normalizeAvatar(commenter.avatar, commenter.username) : '',
     createdAt: comment.createdAt
   };
   io.emit('post_commented', { postId: post.id, comment: publicComment, commentCount: post.comments.length });
+
+  const commenterLower = commenter ? commenter.username.toLowerCase() : '';
+  const cSnippet = comment.body.slice(0, 52);
+  const notifiedUsers = new Set();
+
+  // Notify registered comment author when someone (even anonymous!) replies to their comment
+  if (targetComment && targetComment.authorUsername) {
+    const tLower = String(targetComment.authorUsername).toLowerCase();
+    if (tLower && tLower !== commenterLower) {
+      notifiedUsers.add(tLower);
+      pushUserNotification(tLower, {
+        type: 'comment',
+        postId: post.id,
+        text: `↩️ ${comment.authorTag} আপনার কমেন্টে রিপ্লাই দিয়েছেন: "${cSnippet}${comment.body.length > 52 ? '…' : ''}"`
+      });
+    }
+  }
   // Notify registered post owner on every comment (minimum 1 comment!)
   if (post.ownerUsername) {
-    const commenter = getUserByToken(extractBearer(req));
-    const isSelfComment = commenter && commenter.username.toLowerCase() === post.ownerUsername.toLowerCase();
-    if (!isSelfComment) {
-      const cSnippet = comment.body.slice(0, 52);
-      pushUserNotification(post.ownerUsername, {
+    const oLower = String(post.ownerUsername).toLowerCase();
+    if (oLower && oLower !== commenterLower && !notifiedUsers.has(oLower)) {
+      pushUserNotification(oLower, {
         type: 'comment',
         postId: post.id,
         text: `💬 ${comment.authorTag} আপনার পোস্টে পরামর্শ দিয়েছেন: "${cSnippet}${comment.body.length > 52 ? '…' : ''}"`
@@ -1356,6 +1431,25 @@ app.post('/api/posts/:id/report', (req, res) => {
   if (post.reports >= 5) post.hidden = true;
   savePostsToDisk(false);
   return res.json({ ok: true });
+});
+
+app.post('/api/track/app-install', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`pwa:${ipHash}`, 2, 24 * 3600 * 1000)) {
+    return res.json({ ok: true, counted: false });
+  }
+  const curDay = getBdDayKey();
+  if (visitStats.dayKey !== curDay) {
+    visitStats.dayKey = curDay;
+    visitStats.todayVisits = 0;
+    visitStats.todayAppInstalls = 0;
+    todayUniqueIps.clear();
+  }
+  visitStats.todayAppInstalls = (Number(visitStats.todayAppInstalls) || 0) + 1;
+  visitStats.appInstalls = (Number(visitStats.appInstalls) || 0) + 1;
+  saveVisitsToDisk(false);
+  return res.json({ ok: true, counted: true });
 });
 
 // ============================================================
@@ -1419,6 +1513,8 @@ app.get('/api/admin/stats', (req, res) => {
     todayUniqueVisitors: todayUniqueIps.size,
     todayVisits: visitStats.todayVisits,
     totalVisits: visitStats.totalVisits,
+    appInstalls: Number(visitStats.appInstalls) || 0,
+    todayAppInstalls: Number(visitStats.todayAppInstalls) || 0,
     registeredUsers: usersByUsername.size,
     todayRegistrations,
     onlineRegisteredUsers,
@@ -1439,6 +1535,8 @@ app.get('/api/admin/posts', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   const filter = String(req.query.filter || 'all').toLowerCase();
   const q = String(req.query.q || '').trim().toLowerCase();
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.max(10, Math.min(60, parseInt(req.query.limit, 10) || 40));
   let list = posts;
   if (filter === 'pending') list = list.filter((p) => p.status === 'pending' && !p.hidden);
   else if (filter === 'reported') list = list.filter((p) => (p.reports || 0) > 0);
@@ -1446,9 +1544,16 @@ app.get('/api/admin/posts', (req, res) => {
   else if (filter === 'pinned') list = list.filter((p) => p.pinned);
   if (q) list = list.filter((p) => `${p.id} ${p.title} ${p.body} ${p.authorTag}`.toLowerCase().includes(q));
 
+  const total = list.length;
+  const start = (page - 1) * limit;
+  const slice = list.slice(start, start + limit);
+
   return res.json({
     ok: true,
-    posts: list.slice(0, 100).map((p) => ({
+    total,
+    page,
+    hasMore: start + limit < total,
+    posts: slice.map((p) => ({
       ...toPublicPost(p, false),
       status: p.status === 'pending' ? 'pending' : 'approved',
       autoFlagged: Boolean(p.autoFlagged),
@@ -1687,11 +1792,10 @@ app.post('/api/auth/sync', (req, res) => {
       user.birthYear = null;
     } else {
       const y = parseInt(rawY, 10);
-      const maxYear = new Date().getFullYear() - 18;
-      if (Number.isInteger(y) && y >= 1945 && y <= maxYear) {
+      if (Number.isInteger(y) && y >= 1945 && y <= 2015) {
         user.birthYear = y;
       } else {
-        return res.status(400).json({ error: `জন্মসাল ১৯৪৫ থেকে ${maxYear}-এর মধ্যে হতে হবে (১৮+)।` });
+        return res.status(400).json({ error: 'জন্মসাল ১৯৪৫ থেকে ২০১৫-এর মধ্যে হতে হবে।' });
       }
     }
   }
@@ -1792,7 +1896,9 @@ app.get('/api/users/:username', (req, res) => {
   }
   const sid = onlineByUser.get(targetLower);
   const online = Boolean(sid && io.sockets.sockets.has(sid));
-  const postsCount = posts.filter((p) => p.ownerUsername === targetLower && isPostPublic(p)).length;
+  const memberPosts = posts
+    .filter((p) => p.ownerUsername === targetLower && isPostPublic(p))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   return res.json({
     ok: true,
@@ -1802,13 +1908,13 @@ app.get('/api/users/:username', (req, res) => {
       displayName: target.displayName || target.username,
       avatar: normalizeAvatar(target.avatar, target.username),
       city: target.city || '',
-      birthYear: target.birthYear || null,
       bio: target.bio || '',
       online,
-      postsCount,
+      postsCount: memberPosts.length,
       friendsCount: Array.isArray(target.friends) ? target.friends.length : 0,
       createdAt: target.createdAt || 0
-    }
+    },
+    posts: memberPosts.slice(0, 20).map((p) => toPublicPost(p, false))
   });
 });
 
