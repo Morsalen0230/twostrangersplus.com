@@ -99,7 +99,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=54" />
+  <link rel="stylesheet" href="/styles.css?v=55" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -455,6 +455,9 @@
             <button type="button" id="chatSoundBtn" class="icon-btn" title="সাউন্ড চালু/বন্ধ" aria-label="Toggle sound">
               <svg class="btn-ico" aria-hidden="true"><use href="#ico-vol-on"></use></svg>
             </button>
+            <button type="button" id="chatReportBtn" class="icon-btn hidden" title="রিপোর্ট করুন" aria-label="Report chat">
+              <svg class="btn-ico" aria-hidden="true"><use href="#ico-flag"></use></svg>
+            </button>
             <button type="button" id="chatAddFriendBtn" class="btn-outline sm hidden">
               <svg class="btn-ico" aria-hidden="true"><use href="#ico-user-plus"></use></svg>
               <span data-i18n="addFriend">বন্ধু করুন</span>
@@ -469,6 +472,14 @@
         <div id="chatEndedBar" class="chat-ended-bar hidden">
           <button type="button" id="chatFindNewBtn" class="btn-primary sm" data-i18n="findNewStranger">নতুন পার্টনার খুঁজুন</button>
           <button type="button" id="chatBackLobbyBtn" class="btn-outline sm" data-i18n="backToLobby">লবি</button>
+        </div>
+
+        <div id="chatReplyBar" class="chat-reply-bar hidden">
+          <div class="chat-reply-info">
+            <span class="chat-reply-lbl" id="chatReplyLbl">রিপ্লাই দিচ্ছেন</span>
+            <span class="chat-reply-snippet" id="chatReplySnippet"></span>
+          </div>
+          <button type="button" id="cancelChatReplyBtn" class="reply-cancel-btn" aria-label="Cancel reply">&times;</button>
         </div>
 
         <form id="chatSendForm" class="chat-composer" autocomplete="off">
@@ -986,6 +997,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=54"></script>
+  <script defer src="/app.js?v=55"></script>
 </body>
 </html>

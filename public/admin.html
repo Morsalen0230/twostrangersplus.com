@@ -176,7 +176,8 @@
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <button type="button" class="adm-btn" data-filter="pending" id="tabPendingBtn">Pending (0)</button>
-        <button type="button" class="adm-btn" data-filter="comments" id="tabCommentsBtn">Pending Comments (0)</button>
+        <button type="button" class="adm-btn" data-filter="comments" id="tabCommentsBtn">Comments (0)</button>
+        <button type="button" class="adm-btn" data-filter="chat-reports" id="tabChatReportsBtn">Chat Reports (0)</button>
         <button type="button" class="adm-btn accent" data-filter="all" id="tabAllBtn">All Posts</button>
         <button type="button" class="adm-btn" data-filter="reported">Reported</button>
         <button type="button" class="adm-btn" data-filter="pinned">Pinned</button>
@@ -230,7 +231,8 @@
         $('tabUsersBtn').textContent = `Users (${st.registeredUsers || 0})`;
         $('stPending').textContent = st.pendingCount || 0;
         $('tabPendingBtn').textContent = `Pending (${st.pendingCount || 0})`;
-        if ($('tabCommentsBtn')) $('tabCommentsBtn').textContent = `Pending Comments (${st.pendingCommentsCount || 0})`;
+        if ($('tabCommentsBtn')) $('tabCommentsBtn').textContent = `Comments (${st.pendingCommentsCount || 0})`;
+        if ($('tabChatReportsBtn')) $('tabChatReportsBtn').textContent = `Chat Reports (${st.chatReportsCount || 0})`;
         $('stPosts').textContent = st.totalPosts;
         $('stToday').textContent = st.todayPosts;
         $('stComments').textContent = st.totalComments;
@@ -336,32 +338,97 @@
           const moreBtn = $('admLoadMoreBtn');
           if (reset) list.innerHTML = '';
 
+          if (filter === 'chat-reports') {
+            if (moreWrap) moreWrap.classList.add('hidden');
+            const crData = await api('/api/admin/chat-reports');
+            const reps = crData.reports || [];
+            if (!reps.length) {
+              list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">কোনো চ্যাট রিপোর্ট বা বট অ্যালার্ট নেই।</div>';
+              return;
+            }
+            reps.forEach((r) => {
+              const row = document.createElement('div');
+              row.className = 'adm-row is-pending';
+              const isBot = r.type === 'bot_alert';
+              const badgeHtml = isBot
+                ? '<span class="adm-badge" style="background:rgba(245,158,11,0.2);color:#fbbf24;">⚠️ Bot / Spam Alert</span>'
+                : '<span class="adm-badge" style="background:rgba(239,68,68,0.2);color:#f87171;">🚩 User Report</span>';
+              const msgsHtml = (r.recentMessages || []).map((m) =>
+                `<div style="font-size:0.79rem;color:var(--muted);padding:2px 0;">${esc(m)}</div>`
+              ).join('');
+              row.innerHTML = `
+                <div class="adm-row-top">
+                  <span>
+                    ${badgeHtml}
+                    <strong>${esc(r.reason)}</strong>
+                    ${r.reportedUsername ? ` · User: <strong>@${esc(r.reportedUsername)}</strong>` : ''}
+                    ${r.reporterUsername ? ` · By: ${esc(r.reporterUsername)}` : ''}
+                  </span>
+                  <span>IP: ${esc(r.reportedIpMask || 'unknown')} · ${r.createdAt ? new Date(r.createdAt).toLocaleTimeString() : ''}</span>
+                </div>
+                <div class="adm-row-body" style="background:var(--bg);padding:8px 10px;border-radius:8px;border:1px solid var(--border);">${msgsHtml || esc(r.snippet)}</div>
+                <div class="adm-row-btns">
+                  <button type="button" class="adm-btn" style="background:rgba(245,158,11,0.18);color:#fbbf24;border-color:rgba(245,158,11,0.4);" data-act="warn-ip">⚠️ Send Warning</button>
+                  ${r.reportedIpHash ? '<button type="button" class="adm-btn danger" data-act="ban-rep">Ban IP (24h)</button>' : ''}
+                  <button type="button" class="adm-btn" data-act="dismiss-rep">Dismiss</button>
+                </div>`;
+              row.querySelector('[data-act="warn-ip"]').onclick = async () => {
+                const customMsg = prompt('সতর্কবার্তা লিখুন (খালি রাখলে ডিফল্ট ওয়ার্নিং যাবে):', '⚠️ অ্যাডমিন সতর্কবার্তা: স্প্যাম, বট বা অশালীন মেসেজ বন্ধ করুন—অন্যথায় আপনার আইপি ব্যান করা হবে।');
+                if (customMsg === null) return;
+                const wBtn = row.querySelector('[data-act="warn-ip"]');
+                wBtn.disabled = true;
+                const res = await api('/api/admin/warn-ip', {
+                  method: 'POST',
+                  body: JSON.stringify({ ipHash: r.reportedIpHash, username: r.reportedUsername, message: customMsg })
+                });
+                wBtn.textContent = `Warned ✓ (${(res && res.delivered) || 0} online)`;
+              };
+              const bBtn = row.querySelector('[data-act="ban-rep"]');
+              if (bBtn) bBtn.onclick = async () => {
+                bBtn.disabled = true;
+                bBtn.textContent = 'Banning...';
+                await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: r.reportedIpHash, ipMask: r.reportedIpMask, hours: 24 }) });
+                await api(`/api/admin/chat-reports/${encodeURIComponent(r.id)}/dismiss`, { method: 'POST' });
+                loadAll(true);
+              };
+              row.querySelector('[data-act="dismiss-rep"]').onclick = async () => {
+                await api(`/api/admin/chat-reports/${encodeURIComponent(r.id)}/dismiss`, { method: 'POST' });
+                loadAll(true);
+              };
+              list.appendChild(row);
+            });
+            return;
+          }
+
           if (filter === 'comments') {
             if (moreWrap) moreWrap.classList.add('hidden');
             const cData = await api('/api/admin/comments');
             const cmts = cData.comments || [];
             if (!cmts.length) {
-              list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">No pending comments right now.</div>';
+              list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">No pending or reported comments right now.</div>';
               return;
             }
             cmts.forEach((c) => {
               const row = document.createElement('div');
               row.className = 'adm-row is-pending';
+              const isPend = c.status === 'pending';
+              const repBadge = c.reports > 0 ? `<span class="adm-badge" style="background:rgba(239,68,68,0.2);color:#f87171;">🚩 Reported (${c.reports})</span>` : '';
               row.innerHTML = `
                 <div class="adm-row-top">
                   <span>
-                    <span class="adm-badge pending">Pending Comment</span>
+                    ${isPend ? '<span class="adm-badge pending">Pending Comment</span>' : ''} ${repBadge}
                     <strong>${esc(c.authorTag)}</strong> · Post #${esc(c.postId)} (${esc(c.postSnippet)})
                   </span>
                   <span>${esc(c.ipMask || '')}</span>
                 </div>
                 <div class="adm-row-body">${esc(c.body)}</div>
                 <div class="adm-row-btns">
-                  <button type="button" class="adm-btn approve" data-act="approve-cmt">Approve Comment</button>
+                  ${isPend ? '<button type="button" class="adm-btn approve" data-act="approve-cmt">Approve Comment</button>' : ''}
                   ${c.ipHash ? '<button type="button" class="adm-btn danger" data-act="ban-cmt">Ban IP (24h)</button>' : ''}
                   <button type="button" class="adm-btn danger" data-act="del-cmt">Delete Comment</button>
                 </div>`;
-              row.querySelector('[data-act="approve-cmt"]').onclick = async () => {
+              const appCBtn = row.querySelector('[data-act="approve-cmt"]');
+              if (appCBtn) appCBtn.onclick = async () => {
                 await api(`/api/admin/posts/${encodeURIComponent(c.postId)}/comments/${encodeURIComponent(c.id)}/approve`, { method: 'POST' });
                 loadAll(true);
               };

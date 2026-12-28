@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '54';
+const APP_VERSION = '55';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -192,6 +192,63 @@ function dmPairKey(a, b) {
 function areFriends(userA, targetLower) {
   return Boolean(userA && Array.isArray(userA.friends) && userA.friends.some((f) => f.username.toLowerCase() === targetLower));
 }
+
+// Persistent Chat Reports & Bot/Spam Alerts (Admin reviews: Warn or Ban — NO auto-block)
+const CHAT_REPORTS_FILE = resolveDataFile('chat_reports.json');
+let chatReports = [];
+try {
+  if (fs.existsSync(CHAT_REPORTS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(CHAT_REPORTS_FILE, 'utf8'));
+    if (Array.isArray(saved)) chatReports = saved.slice(0, 200);
+  }
+} catch {}
+function saveChatReportsToDisk(sync = false) {
+  const payload = JSON.stringify(chatReports.slice(0, 200));
+  try {
+    if (sync) fs.writeFileSync(CHAT_REPORTS_FILE, payload, 'utf8');
+    else fs.writeFile(CHAT_REPORTS_FILE, payload, 'utf8', () => {});
+  } catch {}
+}
+const lastBotAlertByIp = new Map();
+function addChatReport(entry) {
+  const rec = {
+    id: `cr${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+    type: entry.type === 'bot_alert' ? 'bot_alert' : 'user_report',
+    reason: String(entry.reason || '').slice(0, 140),
+    reportedIpHash: String(entry.reportedIpHash || ''),
+    reportedIpMask: String(entry.reportedIpMask || ''),
+    reportedUsername: String(entry.reportedUsername || '').slice(0, 32),
+    reporterUsername: String(entry.reporterUsername || '').slice(0, 32),
+    snippet: String(entry.snippet || '').slice(0, 240),
+    recentMessages: Array.isArray(entry.recentMessages) ? entry.recentMessages.slice(-10) : [],
+    createdAt: Date.now()
+  };
+  chatReports.unshift(rec);
+  if (chatReports.length > 200) chatReports.length = 200;
+  saveChatReportsToDisk(false);
+  return rec;
+}
+function detectChatSpamOrBot(text, recentTexts) {
+  const low = String(text || '').toLowerCase();
+  if (/farabi[\s'’`._-]*s?[\s._-]*bot|bot\s+here|fariya.*(http|www\.|\.com|\.xyz|t\.me|wa\.me)/i.test(low)) {
+    return { reason: 'Blocked Bot Spam (Farabi/Fariya pattern)', blockDelivery: true };
+  }
+  if (/(pornhub|xvideos|xnxx|xhamster|redtube|onlyfans|brazzers|xnnx|porn\s*link|18\+\s*link|deshi\s*video\s*link)/i.test(low)) {
+    return { reason: 'Blocked Porn / Adult Link in Chat', blockDelivery: true };
+  }
+  if (/(https?:\/\/|www\.|t\.me\/|wa\.me\/|bit\.ly\/|tinyurl\.com\/|[a-z0-9-]+\.(xyz|top|site|click|shop|vip|xxx|sex|porn)\b)/i.test(low) && !low.includes('twostrangersplus.com')) {
+    return { reason: 'Blocked External / Spam Link in Chat', blockDelivery: true };
+  }
+  if (Array.isArray(recentTexts) && text.length >= 8) {
+    const sameCount = recentTexts.filter((x) => x === text).length;
+    if (sameCount >= 2) {
+      return { reason: 'Repeated Copy-Paste Spam (3x same message)', blockDelivery: false };
+    }
+  }
+  return null;
+}
+
+const CHAT_MORF_HARASS_RE = /(?:^|\b)(m\s*[/\\|]\s*f|m\s+or\s+f|f\s+or\s+m|male\s+or\s+female|boy\s+or\s+girl|horny|h0rny|sex\s*chat|nudes?|send\s*pic|chele\s+na\s+meye|ছেলে\s*না\s*মেয়ে)(?:\b|$)/i;
 
 let appSettings = {
   requirePostApproval: true,
@@ -1173,6 +1230,7 @@ function toPublicPost(p, includeComments = false) {
         replyTo: c.replyTo || '',
         body: c.body,
         authorTag: c.authorTag || 'নামহীন',
+        isAdminComment: Boolean(c.isAdminComment),
         isVerifiedAuthor: Boolean(cu),
         authorUsername: cu ? cu.username : '',
         authorAvatar: cu ? normalizeAvatar(cu.avatar, cu.username) : '',
@@ -1734,13 +1792,14 @@ app.post('/api/posts/:id/comments', (req, res) => {
   const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
   if (!post) return res.status(404).json({ error: 'Post not found.' });
 
-  const commenter = getUserByToken(extractBearer(req));
+  const isAdminCmt = Boolean(req.headers['x-admin-pin'] && String(req.headers['x-admin-pin']).trim() === currentAdminPin);
+  const commenter = isAdminCmt ? null : getUserByToken(extractBearer(req));
   const body = String((req.body && req.body.body) || '').trim().slice(0, 20000);
   // Guests ALWAYS comment/reply as "নামহীন" (cannot spoof custom names like "Admin")
-  const authorTag = commenter ? (commenter.displayName || commenter.username) : 'নামহীন';
+  const authorTag = isAdminCmt ? 'Admin' : (commenter ? (commenter.displayName || commenter.username) : 'নামহীন');
   if (body.length < 2) return res.status(400).json({ error: 'কমপক্ষে ২ অক্ষরের পরামর্শ বা কমেন্ট লিখুন।' });
 
-  const err = validateContent(`${body} ${authorTag}`);
+  const err = isAdminCmt ? '' : validateContent(`${body} ${authorTag}`);
   if (err) return res.status(400).json({ error: err });
 
   if (!Array.isArray(post.comments)) post.comments = [];
@@ -1760,7 +1819,7 @@ app.post('/api/posts/:id/comments', (req, res) => {
     }
   }
 
-  const cmtAutoFlagged = needsManualReview(`${body} ${authorTag}`);
+  const cmtAutoFlagged = isAdminCmt ? false : needsManualReview(`${body} ${authorTag}`);
   const comment = {
     id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     parentId,
@@ -1768,12 +1827,14 @@ app.post('/api/posts/:id/comments', (req, res) => {
     replyTo,
     body,
     authorTag,
+    isAdminComment: isAdminCmt,
     authorUsername: commenter ? commenter.username : '',
     isVerifiedAuthor: Boolean(commenter),
     status: cmtAutoFlagged ? 'pending' : 'approved',
     autoFlagged: cmtAutoFlagged,
     likes: 0,
     dislikes: 0,
+    reports: 0,
     ipHash,
     ipMask: maskIp(ip),
     createdAt: Date.now()
@@ -1796,6 +1857,7 @@ app.post('/api/posts/:id/comments', (req, res) => {
     replyTo: comment.replyTo,
     body: comment.body,
     authorTag: comment.authorTag,
+    isAdminComment: Boolean(comment.isAdminComment),
     isVerifiedAuthor: Boolean(commenter),
     authorUsername: commenter ? commenter.username : '',
     authorAvatar: commenter ? normalizeAvatar(commenter.avatar, commenter.username) : '',
@@ -1871,6 +1933,21 @@ app.post('/api/posts/:postId/comments/:commentId/react', (req, res) => {
   return res.json({ ok: true, ...payload });
 });
 
+app.post('/api/posts/:postId/comments/:commentId/report', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`cmtrep:${ipHash}:${req.params.commentId}`, 1, 10 * 60 * 1000)) {
+    return res.json({ ok: true, alreadyReported: true });
+  }
+  const post = posts.find((p) => p.id === req.params.postId && isPostPublic(p));
+  if (!post || !Array.isArray(post.comments)) return res.status(404).json({ error: 'Not found.' });
+  const comment = post.comments.find((c) => c && c.id === req.params.commentId);
+  if (!comment) return res.status(404).json({ error: 'Comment not found.' });
+  comment.reports = (Number(comment.reports) || 0) + 1;
+  postsDirty = true;
+  return res.json({ ok: true, reports: comment.reports });
+});
+
 app.post('/api/posts/:id/report', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const ipHash = hashIp(getClientIp(req));
@@ -1933,7 +2010,7 @@ app.get('/api/admin/stats', (req, res) => {
     if (Array.isArray(p.comments)) {
       totalComments += p.comments.length;
       for (const c of p.comments) {
-        if (c && c.status === 'pending') pendingCommentsCount += 1;
+        if (c && (c.status === 'pending' || (c.reports || 0) > 0)) pendingCommentsCount += 1;
       }
     }
     if (p.status === 'pending' && !p.hidden) pendingCount += 1;
@@ -1966,6 +2043,7 @@ app.get('/api/admin/stats', (req, res) => {
     ok: true,
     liveOnline: realOnline,
     activeRooms,
+    chatReportsCount: chatReports.length,
     chattingUsers,
     waitingInQueue,
     todayUniqueVisitors: todayUniqueIps.size,
@@ -2047,13 +2125,15 @@ app.get('/api/admin/comments', (req, res) => {
   for (const p of posts) {
     if (!Array.isArray(p.comments)) continue;
     for (const c of p.comments) {
-      if (c && c.status === 'pending') {
+      if (c && (c.status === 'pending' || (c.reports || 0) > 0)) {
         out.push({
           id: c.id,
           postId: p.id,
           postSnippet: (p.title || p.body || '').slice(0, 60),
           body: c.body,
           authorTag: c.authorTag || 'নামহীন',
+          status: c.status || 'approved',
+          reports: Number(c.reports) || 0,
           ipHash: c.ipHash || '',
           ipMask: c.ipMask || '',
           createdAt: c.createdAt || 0
@@ -2061,8 +2141,44 @@ app.get('/api/admin/comments', (req, res) => {
       }
     }
   }
-  out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  return res.json({ ok: true, comments: out.slice(0, 100), total: out.length });
+  out.sort((a, b) => (b.reports - a.reports) || (b.createdAt || 0) - (a.createdAt || 0));
+  return res.json({ ok: true, comments: out.slice(0, 120), total: out.length });
+});
+
+app.get('/api/admin/chat-reports', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  return res.json({ ok: true, reports: chatReports });
+});
+
+app.post('/api/admin/chat-reports/:id/dismiss', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const idx = chatReports.findIndex((r) => r && r.id === req.params.id);
+  if (idx !== -1) {
+    chatReports.splice(idx, 1);
+    saveChatReportsToDisk(false);
+  }
+  return res.json({ ok: true });
+});
+
+app.post('/api/admin/warn-ip', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const ipHash = String((req.body && req.body.ipHash) || '').trim();
+  const username = String((req.body && req.body.username) || '').trim().toLowerCase();
+  const message = String((req.body && req.body.message) || '').trim().slice(0, 280)
+    || '⚠️ অ্যাডমিন সতর্কবার্তা: স্প্যাম, বট বা অশালীন মেসেজ বন্ধ করুন—অন্যথায় আপনার আইপি ব্যান করা হবে।';
+  let delivered = 0;
+  for (const [, s] of io.sockets.sockets) {
+    const matchIp = ipHash && s && s.data && s.data.ipHash === ipHash;
+    const matchUser = username && onlineByUser.get(username) === s.id;
+    if (matchIp || matchUser) {
+      s.emit('admin_warning', { text: message });
+      delivered += 1;
+    }
+  }
+  if (username) {
+    pushUserNotification(username, { type: 'warning', text: message });
+  }
+  return res.json({ ok: true, delivered });
 });
 
 app.post('/api/admin/posts/:postId/comments/:commentId/approve', (req, res) => {
@@ -2961,11 +3077,17 @@ app.post('/api/dm/:username', (req, res) => {
   const err = validateContent(text);
   if (err) return res.status(400).json({ error: err });
 
+  const rawReply = req.body && req.body.replyTo && typeof req.body.replyTo === 'object' ? req.body.replyTo : null;
+  const replyTo = rawReply && rawReply.text
+    ? { id: String(rawReply.id || '').slice(0, 40), text: String(rawReply.text).slice(0, 140), from: String(rawReply.from || '').slice(0, 32) }
+    : null;
   const msg = {
     id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     from: user.username,
     fromDisplayName: user.displayName || user.username,
     text,
+    replyTo,
+    reactions: {},
     ts: Date.now()
   };
   const key = dmPairKey(user.username, targetLower);
@@ -2996,6 +3118,58 @@ app.post('/api/dm/:username', (req, res) => {
     text: `💬 ${user.displayName || user.username} আপনাকে মেসেজ পাঠিয়েছেন: "${text.slice(0, 52)}${text.length > 52 ? '…' : ''}"`
   });
   return res.status(201).json({ ok: true, message: msg });
+});
+
+app.post('/api/dm/:username/react', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const targetLower = String(req.params.username || '').trim().toLowerCase();
+  const msgId = String((req.body && req.body.msgId) || '').trim();
+  const emoji = String((req.body && req.body.emoji) || '').trim().slice(0, 8);
+  const allowed = new Set(['', '❤️', '😂', '😮', '😢', '👍']);
+  if (!msgId || !allowed.has(emoji)) return res.status(400).json({ error: 'Invalid reaction' });
+  const key = dmPairKey(user.username, targetLower);
+  const list = dmsByPair.get(key) || [];
+  const msg = list.find((m) => m && m.id === msgId);
+  if (!msg) return res.status(404).json({ error: 'Message not found' });
+  if (!msg.reactions || typeof msg.reactions !== 'object') msg.reactions = {};
+  if (!emoji || msg.reactions[user.username] === emoji) delete msg.reactions[user.username];
+  else msg.reactions[user.username] = emoji;
+  dmsDirty = true;
+  const targetSid = onlineByUser.get(targetLower);
+  const targetSock = targetSid ? io.sockets.sockets.get(targetSid) : null;
+  if (targetSock) {
+    targetSock.emit('dm_msg_react', { from: user.username, msgId, reactions: msg.reactions });
+  }
+  return res.json({ ok: true, msgId, reactions: msg.reactions });
+});
+
+app.post('/api/dm/:username/report', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const targetLower = String(req.params.username || '').trim().toLowerCase();
+  const targetUser = usersByUsername.get(targetLower);
+  if (!targetUser) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+  const reason = String((req.body && req.body.reason) || 'DM Abuse / Spam Report').trim().slice(0, 140);
+  const key = dmPairKey(user.username, targetLower);
+  const list = (dmsByPair.get(key) || []).slice(-10).map((m) => `${m.from}: ${m.text}`);
+  const targetSid = onlineByUser.get(targetLower);
+  const targetSock = targetSid ? io.sockets.sockets.get(targetSid) : null;
+  const reportedIpHash = (targetSock && targetSock.data && targetSock.data.ipHash) || '';
+  const reportedIpMask = (targetSock && targetSock.data && targetSock.data.ipMask) || `@${targetUser.username}`;
+  addChatReport({
+    type: 'user_report',
+    reason,
+    reportedIpHash,
+    reportedIpMask,
+    reportedUsername: targetUser.username,
+    reporterUsername: user.username,
+    snippet: list[list.length - 1] || reason,
+    recentMessages: list
+  });
+  return res.json({ ok: true });
 });
 
 // Email OTP Password Recovery (Resend HTTPS API or local preview fallback)
@@ -3255,9 +3429,11 @@ function getSocketIp(socket) {
 }
 
 io.on('connection', (socket) => {
-  const sockIpHash = hashIp(getSocketIp(socket));
+  const sockRawIp = getSocketIp(socket);
+  const sockIpHash = hashIp(sockRawIp);
   socket.data = socket.data || {};
   socket.data.ipHash = sockIpHash;
+  socket.data.ipMask = maskIp(sockRawIp);
   if (isIpBanned(sockIpHash)) {
     try { socket.disconnect(true); } catch {}
     return;
@@ -3439,7 +3615,100 @@ io.on('connection', (socket) => {
       socket.emit('partner_disconnected');
       return;
     }
-    pSock.emit('receive_message', { text, timestamp: now });
+    const msgId = String(payload.id || `r${now.toString(36)}${Math.random().toString(36).slice(2, 5)}`).slice(0, 40);
+    const rawReply = payload.replyTo && typeof payload.replyTo === 'object' ? payload.replyTo : null;
+    const replyTo = rawReply && rawReply.text
+      ? { id: String(rawReply.id || '').slice(0, 40), text: String(rawReply.text).slice(0, 140), who: String(rawReply.who || '').slice(0, 16) }
+      : null;
+
+    // Keep recent 10 messages in room for reports & bot/spam detection (NO auto-block!)
+    const room = chatRooms.get(st.roomId);
+    if (room) {
+      if (!Array.isArray(room.history)) room.history = [];
+      room.history.push(`${st.username || 'Stranger'}: ${text}`);
+      if (room.history.length > 12) room.history.splice(0, room.history.length - 12);
+    }
+    if (!Array.isArray(st.recentTexts)) st.recentTexts = [];
+    const botHit = detectChatSpamOrBot(text, st.recentTexts);
+    st.recentTexts.push(text);
+    if (st.recentTexts.length > 8) st.recentTexts.shift();
+    if (botHit) {
+      const sIpHash = (socket.data && socket.data.ipHash) || '';
+      const lastAl = lastBotAlertByIp.get(sIpHash) || 0;
+      if (now - lastAl > 60 * 1000) {
+        lastBotAlertByIp.set(sIpHash, now);
+        addChatReport({
+          type: 'bot_alert',
+          reason: botHit.reason,
+          reportedIpHash: sIpHash,
+          reportedIpMask: (socket.data && socket.data.ipMask) || maskIp(getSocketIp(socket)),
+          reportedUsername: st.username || '',
+          reporterUsername: 'Auto-Detector',
+          snippet: text,
+          recentMessages: (room && room.history) ? room.history.slice(-10) : [text]
+        });
+      }
+      if (botHit.blockDelivery) {
+        socket.emit('chat_notice', { text: '🚫 স্প্যাম লিংক, পর্ণ লিংক বা বট মেসেজ পাঠানো নিষেধ! আপনার কার্যকলাপ অ্যাডমিনের কাছে রিপোর্ট করা হয়েছে।' });
+        return;
+      }
+    }
+
+    if (CHAT_MORF_HARASS_RE.test(text) || needsManualReview(text)) {
+      socket.emit('chat_notice', { text: '⚠️ অনুগ্রহ করে "m or f" বা অশালীন কথা এড়িয়ে ভদ্রভাবে কথা বলুন—হ্যারাসমেন্টের রিপোর্ট হলে আইপি ব্যান করা হবে।' });
+      if (needsManualReview(text)) {
+        const sIpHash = (socket.data && socket.data.ipHash) || '';
+        const lastAl = lastBotAlertByIp.get(`harass:${sIpHash}`) || 0;
+        if (now - lastAl > 2 * 60 * 1000) {
+          lastBotAlertByIp.set(`harass:${sIpHash}`, now);
+          addChatReport({
+            type: 'bot_alert',
+            reason: 'Abusive / Adult Language in Chat',
+            reportedIpHash: sIpHash,
+            reportedIpMask: (socket.data && socket.data.ipMask) || maskIp(getSocketIp(socket)),
+            reportedUsername: st.username || '',
+            reporterUsername: 'Auto-Detector',
+            snippet: text,
+            recentMessages: (room && room.history) ? room.history.slice(-10) : [text]
+          });
+        }
+      }
+    }
+
+    pSock.emit('receive_message', { id: msgId, text, timestamp: now, replyTo });
+  });
+
+  socket.on('react_chat_msg', (payload = {}) => {
+    const st = chatUsers.get(socket.id);
+    if (!st || !st.partnerId) return;
+    const msgId = String(payload.msgId || '').trim().slice(0, 40);
+    const emoji = String(payload.emoji || '').trim().slice(0, 8);
+    const allowed = new Set(['', '❤️', '😂', '😮', '😢', '👍']);
+    if (!msgId || !allowed.has(emoji)) return;
+    const pSock = io.sockets.sockets.get(st.partnerId);
+    if (pSock) pSock.emit('partner_msg_react', { msgId, emoji });
+  });
+
+  socket.on('report_chat', (payload = {}) => {
+    const st = chatUsers.get(socket.id);
+    if (!st || !st.partnerId) return;
+    const pSock = io.sockets.sockets.get(st.partnerId);
+    const pSt = chatUsers.get(st.partnerId);
+    const room = st.roomId ? chatRooms.get(st.roomId) : null;
+    const reason = String((payload && payload.reason) || 'User reported chat partner').trim().slice(0, 140);
+    const pIpHash = (pSock && pSock.data && pSock.data.ipHash) || '';
+    const pIpMask = (pSock && pSock.data && pSock.data.ipMask) || (pSock ? maskIp(getSocketIp(pSock)) : 'unknown');
+    addChatReport({
+      type: 'user_report',
+      reason,
+      reportedIpHash: pIpHash,
+      reportedIpMask: pIpMask,
+      reportedUsername: (pSt && pSt.username) || '',
+      reporterUsername: st.username || 'Guest',
+      snippet: (room && room.history && room.history.length) ? room.history[room.history.length - 1] : reason,
+      recentMessages: (room && room.history) ? room.history.slice(-10) : []
+    });
+    socket.emit('chat_notice', { text: '🚩 রিপোর্ট অ্যাডমিনের কাছে পাঠানো হয়েছে—ধন্যবাদ!' });
   });
 
   socket.on('typing', (isTyping) => {

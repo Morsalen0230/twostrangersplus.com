@@ -13,7 +13,7 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '54';
+  const CLIENT_APP_VERSION = '55';
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
@@ -459,6 +459,11 @@
     chatPeerSub: $('chatPeerSub'),
     chatOnlineMembers: $('chatOnlineMembers'),
     chatSoundBtn: $('chatSoundBtn'),
+    chatReportBtn: $('chatReportBtn'),
+    chatReplyBar: $('chatReplyBar'),
+    chatReplyLbl: $('chatReplyLbl'),
+    chatReplySnippet: $('chatReplySnippet'),
+    cancelChatReplyBtn: $('cancelChatReplyBtn'),
     chatAddFriendBtn: $('chatAddFriendBtn'),
     chatFindBtn: $('chatFindBtn'),
     chatLeaveBtn: $('chatLeaveBtn'),
@@ -1052,15 +1057,39 @@
     });
 
     const repBtn = document.createElement('button');
-    repBtn.type = 'button'; repBtn.className = 'card-act-btn icon-round'; repBtn.title = 'Report';
+    repBtn.type = 'button'; repBtn.className = 'card-act-btn icon-round'; repBtn.title = lang === 'bn' ? 'রিপোর্ট করুন' : 'Report';
     repBtn.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-flag"></use></svg>`;
     repBtn.addEventListener('click', async () => {
       try { await fetch(`/api/posts/${encodeURIComponent(post.id)}/report`, { method: 'POST' }); showToast(t('reported')); } catch {}
     });
 
-    right.appendChild(storyBtn); right.appendChild(copyBtn); right.appendChild(repBtn);
+    const hideBtn = document.createElement('button');
+    hideBtn.type = 'button'; hideBtn.className = 'card-act-btn icon-round'; hideBtn.title = lang === 'bn' ? 'এই পোস্ট লুকান' : 'Hide this post';
+    hideBtn.textContent = '✕';
+    hideBtn.style.fontSize = '0.78rem';
+    hideBtn.style.fontWeight = '700';
+    hideBtn.addEventListener('click', () => {
+      hidePostLocally(post.id);
+      card.remove();
+      loadedPosts = loadedPosts.filter((p) => p && p.id !== post.id);
+      showToast(lang === 'bn' ? 'পোস্টটি আপনার ফিড থেকে লুকানো হয়েছে।' : 'Post hidden from your feed.');
+    });
+
+    right.appendChild(storyBtn); right.appendChild(copyBtn); right.appendChild(repBtn); right.appendChild(hideBtn);
     actions.appendChild(left); actions.appendChild(right); card.appendChild(actions);
     return card;
+  }
+
+  const HIDDEN_POSTS_KEY = 'mk_hidden_posts_v1';
+  let hiddenPostsSet = new Set();
+  try {
+    const rawH = JSON.parse(localStorage.getItem(HIDDEN_POSTS_KEY) || '[]');
+    if (Array.isArray(rawH)) hiddenPostsSet = new Set(rawH.slice(-300));
+  } catch {}
+  function hidePostLocally(id) {
+    if (!id) return;
+    hiddenPostsSet.add(id);
+    try { localStorage.setItem(HIDDEN_POSTS_KEY, JSON.stringify(Array.from(hiddenPostsSet).slice(-300))); } catch {}
   }
 
   let feedFetchedOnce = false;
@@ -1084,6 +1113,7 @@
     }
     if (el.emptyState) el.emptyState.classList.add('hidden');
     loadedPosts.forEach((p) => {
+      if (hiddenPostsSet.has(p.id)) return;
       const card = createPostCard(p);
       el.feedGrid.appendChild(card);
       if (postViewObserver) postViewObserver.observe(card);
@@ -1183,10 +1213,16 @@
 
     const head = document.createElement('div');
     head.className = 'comment-head';
-    const isMemberCmt = Boolean(c.isVerifiedAuthor && c.authorUsername);
+    const isAdminCmt = Boolean(c.isAdminComment);
+    const isMemberCmt = !isAdminCmt && Boolean(c.isVerifiedAuthor && c.authorUsername);
     const authorWrap = document.createElement('div');
     authorWrap.className = `comment-author-wrap${isMemberCmt ? ' is-clickable' : ''}`;
-    if (isMemberCmt) {
+    if (isAdminCmt) {
+      const av = document.createElement('span');
+      av.className = 'comment-av-sm';
+      av.innerHTML = '<img src="/favicon.svg" alt="Admin" style="width:18px;height:18px;display:block;" />';
+      authorWrap.appendChild(av);
+    } else if (isMemberCmt) {
       const av = document.createElement('span');
       av.className = 'comment-av-sm';
       av.innerHTML = avatarSvg(c.authorAvatar || 'boy');
@@ -1194,7 +1230,15 @@
     }
     const nameEl = document.createElement('span');
     nameEl.className = 'comment-author-name';
-    nameEl.textContent = c.authorTag || 'নামহীন';
+    if (isAdminCmt) {
+      const admPill = document.createElement('span');
+      admPill.className = 'admin-official-pill';
+      admPill.style.marginLeft = '0';
+      admPill.textContent = '★ ADMIN';
+      nameEl.appendChild(admPill);
+    } else {
+      nameEl.textContent = c.authorTag || 'নামহীন';
+    }
     if (isMemberCmt) {
       const vdot = document.createElement('span');
       vdot.className = 'member-vdot';
@@ -1318,6 +1362,7 @@
         try {
           const headers = { 'Content-Type': 'application/json' };
           if (authToken) headers.Authorization = `Bearer ${authToken}`;
+          try { const ap = localStorage.getItem('mk_admin_pin'); if (ap) headers['x-admin-pin'] = ap; } catch {}
           const res = await fetch(`/api/posts/${encodeURIComponent(activeDetailPost.id)}/comments`, {
             method: 'POST',
             headers,
@@ -1361,8 +1406,24 @@
       box.appendChild(wrap);
       inp.focus();
     });
+    const footRight = document.createElement('div');
+    footRight.className = 'comment-foot-right';
+    const cmtRepBtn = document.createElement('button');
+    cmtRepBtn.type = 'button';
+    cmtRepBtn.className = 'comment-report-btn';
+    cmtRepBtn.title = lang === 'bn' ? 'কমেন্ট রিপোর্ট করুন' : 'Report comment';
+    cmtRepBtn.innerHTML = '<svg aria-hidden="true"><use href="#ico-flag"></use></svg>';
+    cmtRepBtn.addEventListener('click', async () => {
+      if (!activeDetailPost) return;
+      try {
+        await fetch(`/api/posts/${encodeURIComponent(activeDetailPost.id)}/comments/${encodeURIComponent(c.id)}/report`, { method: 'POST' });
+        showToast(lang === 'bn' ? '🚩 কমেন্টটি রিপোর্ট করা হয়েছে—ধন্যবাদ!' : '🚩 Comment reported—thank you!');
+      } catch {}
+    });
+    footRight.appendChild(cmtRepBtn);
+    footRight.appendChild(repBtn);
     foot.appendChild(reactGroup);
-    foot.appendChild(repBtn);
+    foot.appendChild(footRight);
 
     box.appendChild(head);
     box.appendChild(txt);
@@ -2829,24 +2890,134 @@
     } catch { return ''; }
   }
 
-  function appendChatMsg(who, text, ts) {
+  let activeChatReply = null;
+  function setChatReply(obj) {
+    activeChatReply = obj || null;
+    if (!el.chatReplyBar) return;
+    if (!activeChatReply) {
+      el.chatReplyBar.classList.add('hidden');
+      return;
+    }
+    if (el.chatReplyLbl) {
+      el.chatReplyLbl.textContent = activeChatReply.who === 'me'
+        ? (lang === 'bn' ? 'নিজের মেসেজে রিপ্লাই' : 'Replying to yourself')
+        : (lang === 'bn' ? 'মেসেজে রিপ্লাই দিচ্ছেন' : 'Replying to message');
+    }
+    if (el.chatReplySnippet) el.chatReplySnippet.textContent = String(activeChatReply.text || '').slice(0, 90);
+    el.chatReplyBar.classList.remove('hidden');
+    if (el.chatMsgInput) el.chatMsgInput.focus();
+  }
+  if (el.cancelChatReplyBtn) el.cancelChatReplyBtn.addEventListener('click', () => setChatReply(null));
+
+  function updateChatMsgReactionUI(msgId, emojis) {
+    if (!el.chatMessages || !msgId) return;
+    const wrap = el.chatMessages.querySelector(`.chat-msg-wrap[data-msg-id="${CSS.escape(msgId)}"]`);
+    if (!wrap) return;
+    const badge = wrap.querySelector('.chat-msg-reacts');
+    if (!badge) return;
+    const list = (Array.isArray(emojis) ? emojis : [emojis]).filter(Boolean);
+    if (!list.length) {
+      badge.textContent = '';
+      badge.classList.add('hidden');
+    } else {
+      badge.textContent = list.join(' ');
+      badge.classList.remove('hidden');
+    }
+  }
+
+  function appendChatMsg(who, text, ts, opts = {}) {
     if (!el.chatMessages) return;
     const isMe = who === 'me';
+    const msgId = String((opts && opts.id) || `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`);
     if (isMe) {
       el.chatMessages.querySelectorAll('.chat-seen-tag').forEach((n) => n.remove());
     }
     const wrap = document.createElement('div');
     wrap.className = `chat-msg-wrap ${isMe ? 'me' : 'them'}`;
+    wrap.dataset.msgId = msgId;
+
+    const row = document.createElement('div');
+    row.className = 'chat-msg-row';
+
     const bubble = document.createElement('div');
     bubble.className = `chat-msg ${isMe ? 'me' : 'them'}`;
-    bubble.textContent = text;
+    if (opts && opts.replyTo && opts.replyTo.text) {
+      const q = document.createElement('div');
+      q.className = 'chat-msg-quote';
+      q.textContent = `↩ ${String(opts.replyTo.text).slice(0, 90)}`;
+      bubble.appendChild(q);
+    }
+    const txtNode = document.createElement('span');
+    txtNode.textContent = text;
+    bubble.appendChild(txtNode);
+
+    const tools = document.createElement('div');
+    tools.className = 'chat-msg-tools';
+    const rplBtn = document.createElement('button');
+    rplBtn.type = 'button';
+    rplBtn.className = 'chat-tool-btn';
+    rplBtn.title = lang === 'bn' ? 'রিপ্লাই' : 'Reply';
+    rplBtn.textContent = '↩';
+    rplBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      setChatReply({ id: msgId, text, who });
+    });
+    tools.appendChild(rplBtn);
+
+    ['❤️', '😂', '😮', '👍'].forEach((em) => {
+      const eb = document.createElement('button');
+      eb.type = 'button';
+      eb.className = 'chat-tool-btn';
+      eb.textContent = em;
+      eb.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        playUiSound('react');
+        if (chatState === 'dm' && activeDmFriend && authToken) {
+          try {
+            const res = await fetch(`/api/dm/${encodeURIComponent(activeDmFriend.username)}/react`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+              body: JSON.stringify({ msgId, emoji: em })
+            });
+            const data = await res.json();
+            if (res.ok && data && data.reactions) {
+              updateChatMsgReactionUI(msgId, Object.values(data.reactions));
+            }
+          } catch {}
+        } else if (chatState === 'connected') {
+          const cur = wrap.dataset.myReact || '';
+          const next = cur === em ? '' : em;
+          wrap.dataset.myReact = next;
+          const peer = wrap.dataset.peerReact || '';
+          updateChatMsgReactionUI(msgId, [next, peer]);
+          socket.emit('react_chat_msg', { msgId, emoji: next });
+        }
+      });
+      tools.appendChild(eb);
+    });
+
+    bubble.addEventListener('click', () => {
+      wrap.classList.toggle('show-tools');
+    });
+
+    row.appendChild(bubble);
+    row.appendChild(tools);
+
+    const reactBadge = document.createElement('div');
+    const initReacts = opts && opts.reactions && typeof opts.reactions === 'object' ? Object.values(opts.reactions).filter(Boolean) : [];
+    reactBadge.className = `chat-msg-reacts${initReacts.length ? '' : ' hidden'}`;
+    reactBadge.textContent = initReacts.join(' ');
+
     const meta = document.createElement('div');
     meta.className = 'chat-msg-meta';
     meta.textContent = formatMsgTime(ts);
-    wrap.appendChild(bubble);
+
+    wrap.appendChild(row);
+    wrap.appendChild(reactBadge);
     wrap.appendChild(meta);
     el.chatMessages.appendChild(wrap);
     el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+    return msgId;
   }
 
   function markLastSentSeen() {
@@ -2897,7 +3068,7 @@
         appendChatSys(lang === 'bn' ? 'আপনার বন্ধুকে প্রথম মেসেজ পাঠান!' : 'Send your first message to your friend!');
       } else {
         const myLower = currentUser.username.toLowerCase();
-        msgs.forEach((m) => appendChatMsg(m.from.toLowerCase() === myLower ? 'me' : 'other', m.text));
+        msgs.forEach((m) => appendChatMsg(m.from.toLowerCase() === myLower ? 'me' : 'other', m.text, m.ts, { id: m.id, replyTo: m.replyTo, reactions: m.reactions }));
       }
       if (el.chatMsgInput) el.chatMsgInput.focus();
     } catch {
@@ -2925,6 +3096,8 @@
     if (el.chatSendBtn) el.chatSendBtn.disabled = !conn;
     if (el.chatDiceBtn) el.chatDiceBtn.disabled = !conn;
     if (el.chatNextBtn) el.chatNextBtn.classList.toggle('hidden', chatState !== 'connected');
+    if (el.chatReportBtn) el.chatReportBtn.classList.toggle('hidden', !conn);
+    if (!conn) setChatReply(null);
     if (el.chatEndedBar) el.chatEndedBar.classList.toggle('hidden', chatState !== 'ended');
     if (el.chatAddFriendBtn) {
       const alreadyRevealed = Boolean(currentPartner && currentPartner.revealed && currentPartner.username);
@@ -3017,6 +3190,7 @@
   // Real-time live Wall post injection: live at top when idle at top, or right below current post while scrolling/holding
   socket.on('new_post', (post) => {
     if (!post || !post.id || !el.feedGrid) return;
+    if (hiddenPostsSet.has(post.id)) return;
     if (loadedPosts.some((x) => x.id === post.id)) return;
     const catOk = activeTab === 'advice'
       ? post.category === 'advice'
@@ -3307,17 +3481,38 @@
   socket.on('receive_message', (d = {}) => {
     if (el.chatTypingBar) el.chatTypingBar.classList.add('hidden');
     if (d.text) {
-      appendChatMsg('other', d.text, d.timestamp);
+      appendChatMsg('other', d.text, d.timestamp, { id: d.id, replyTo: d.replyTo });
       playUiSound('msg');
       socket.emit('mark_seen');
     }
+  });
+  socket.on('partner_msg_react', (d = {}) => {
+    if (!d || !d.msgId || !el.chatMessages) return;
+    const wrap = el.chatMessages.querySelector(`.chat-msg-wrap[data-msg-id="${CSS.escape(d.msgId)}"]`);
+    if (!wrap) return;
+    wrap.dataset.peerReact = d.emoji || '';
+    updateChatMsgReactionUI(d.msgId, [wrap.dataset.myReact || '', wrap.dataset.peerReact || '']);
+  });
+  socket.on('dm_msg_react', (d = {}) => {
+    if (!d || !d.msgId || !d.reactions) return;
+    updateChatMsgReactionUI(d.msgId, Object.values(d.reactions));
+  });
+  socket.on('admin_warning', (d = {}) => {
+    if (!d || !d.text) return;
+    playUiSound('msg');
+    document.querySelectorAll('.admin-warn-toast').forEach((n) => n.remove());
+    const box = document.createElement('div');
+    box.className = 'admin-warn-toast';
+    box.innerHTML = `<span>${escHtml(d.text)}</span><button type="button">বুঝেছি</button>`;
+    box.querySelector('button').addEventListener('click', () => box.remove());
+    document.body.appendChild(box);
   });
   socket.on('messages_seen', () => markLastSentSeen());
   socket.on('dm_receive', (d = {}) => {
     if (!d || !d.message || !d.from) return;
     playUiSound('msg');
     if (chatState === 'dm' && activeDmFriend && activeDmFriend.username.toLowerCase() === String(d.from).toLowerCase()) {
-      appendChatMsg('other', d.message.text, d.message.ts);
+      appendChatMsg('other', d.message.text, d.message.ts, { id: d.message.id, replyTo: d.message.replyTo, reactions: d.message.reactions });
       return;
     }
     pendingDmOpenUser = { username: d.from, displayName: d.fromDisplayName || d.from, avatar: d.fromAvatar || 'boy' };
@@ -3495,25 +3690,48 @@
       typingTimer = setTimeout(() => socket.emit('typing', false), 1200);
     });
   }
+  if (el.chatReportBtn) {
+    el.chatReportBtn.addEventListener('click', async () => {
+      const reason = prompt(lang === 'bn' ? 'রিপোর্টের কারণ লিখুন (যেমন: গালি, বট, স্প্যাম লিংক):' : 'Reason for report (e.g. abuse, bot, spam):');
+      if (reason === null) return;
+      if (chatState === 'dm' && activeDmFriend && authToken) {
+        try {
+          await fetch(`/api/dm/${encodeURIComponent(activeDmFriend.username)}/report`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+            body: JSON.stringify({ reason: reason.trim() || 'DM Abuse / Spam' })
+          });
+          showToast(lang === 'bn' ? '🚩 রিপোর্ট অ্যাডমিনের কাছে পাঠানো হয়েছে!' : '🚩 Report sent to Admin!');
+        } catch {}
+      } else if (chatState === 'connected') {
+        socket.emit('report_chat', { reason: reason.trim() || 'Abuse / Bot / Spam' });
+      }
+    });
+  }
   if (el.chatSendForm) {
     el.chatSendForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!el.chatMsgInput) return;
       const text = el.chatMsgInput.value.trim();
       if (!text) return;
+      const replyPayload = activeChatReply ? { id: activeChatReply.id, text: activeChatReply.text, who: activeChatReply.who } : null;
+      setChatReply(null);
       if (chatState === 'dm' && activeDmFriend && authToken) {
         el.chatMsgInput.value = '';
-        appendChatMsg('me', text);
+        const tempId = appendChatMsg('me', text, Date.now(), { replyTo: replyPayload });
         playUiSound('reply');
         try {
           const res = await fetch(`/api/dm/${encodeURIComponent(activeDmFriend.username)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-            body: JSON.stringify({ text })
+            body: JSON.stringify({ text, replyTo: replyPayload })
           });
+          const d = await res.json().catch(() => ({}));
           if (!res.ok) {
-            const d = await res.json().catch(() => ({}));
             appendChatSys((d && d.error) || 'মেসেজ পাঠানো যায়নি।');
+          } else if (d && d.message && d.message.id && el.chatMessages) {
+            const w = el.chatMessages.querySelector(`.chat-msg-wrap[data-msg-id="${CSS.escape(tempId)}"]`);
+            if (w) w.dataset.msgId = d.message.id;
           }
         } catch {
           appendChatSys('নেটওয়ার্ক সমস্যা—আবার চেষ্টা করুন।');
@@ -3521,9 +3739,9 @@
         return;
       }
       if (chatState !== 'connected') return;
-      appendChatMsg('me', text);
+      const msgId = appendChatMsg('me', text, Date.now(), { replyTo: replyPayload });
       playUiSound('reply');
-      socket.emit('send_message', { text });
+      socket.emit('send_message', { id: msgId, text, replyTo: replyPayload });
       el.chatMsgInput.value = '';
       socket.emit('typing', false);
     });
@@ -4124,6 +4342,7 @@
       try {
         const commentHeaders = { 'Content-Type': 'application/json' };
         if (authToken) commentHeaders.Authorization = `Bearer ${authToken}`;
+        try { const ap = localStorage.getItem('mk_admin_pin'); if (ap) commentHeaders['x-admin-pin'] = ap; } catch {}
         const res = await fetch(`/api/posts/${encodeURIComponent(activeDetailPost.id)}/comments`, {
           method: 'POST', headers: commentHeaders,
           body: JSON.stringify({
