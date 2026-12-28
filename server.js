@@ -1558,7 +1558,21 @@ app.post('/api/posts/views', (req, res) => {
 });
 
 const lastPostTsByKey = new Map();
-const POST_COOLDOWN_MS = 60 * 1000; // Minimum 1 minute between posts
+const recentPostTsByIp = new Map();
+const postSlowModeUntilByIp = new Map();
+const POST_COOLDOWN_MS = 60 * 1000;          // Normal: 1 minute between posts
+const POST_SLOW_COOLDOWN_MS = 4 * 60 * 1000; // After 4 posts in 10 min: 4 minutes between posts
+const POST_BURST_WINDOW_MS = 10 * 60 * 1000; // 10-minute burst window
+const POST_BURST_THRESHOLD = 4;              // 4 posts in 10 minutes triggers slow mode
+const POST_SLOW_DURATION_MS = 60 * 60 * 1000; // Slow mode lasts 1 hour, then back to 1 minute
+
+function formatWaitBn(secTotal) {
+  const s = Math.max(1, Math.ceil(secTotal));
+  if (s < 60) return `${s} সেকেন্ড`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem > 0 ? `${m} মিনিট ${rem} সেকেন্ড` : `${m} মিনিট`;
+}
 
 app.post('/api/posts', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -1567,15 +1581,28 @@ app.post('/api/posts', (req, res) => {
   if (isIpBanned(ipHash)) {
     return res.status(403).json({ error: 'আপনার আইপি সাময়িকভাবে সীমিত করা হয়েছে (Temporarily restricted).' });
   }
+  const nowCheck = Date.now();
+  const slowUntil = postSlowModeUntilByIp.get(ipHash) || 0;
+  if (slowUntil && nowCheck >= slowUntil) {
+    postSlowModeUntilByIp.delete(ipHash);
+  }
+  const isSlowMode = slowUntil > nowCheck;
+  const requiredGapMs = isSlowMode ? POST_SLOW_COOLDOWN_MS : POST_COOLDOWN_MS;
+
   const authUser = getUserByToken(extractBearer(req));
   const cooldownKey = authUser ? `u:${authUser.username.toLowerCase()}` : `ip:${ipHash}`;
   const lastPostTs = Math.max(lastPostTsByKey.get(cooldownKey) || 0, lastPostTsByKey.get(`ip:${ipHash}`) || 0);
-  const elapsed = Date.now() - lastPostTs;
-  if (lastPostTs && elapsed < POST_COOLDOWN_MS) {
-    const secLeft = Math.max(1, Math.ceil((POST_COOLDOWN_MS - elapsed) / 1000));
-    return res.status(429).json({ error: `আরেকটি পোস্ট করতে অনুগ্রহ করে ${secLeft} সেকেন্ড অপেক্ষা করুন (প্রতি ১ মিনিটে ১টি পোস্ট)।` });
+  const elapsed = nowCheck - lastPostTs;
+  if (lastPostTs && elapsed < requiredGapMs) {
+    const secLeft = Math.max(1, Math.ceil((requiredGapMs - elapsed) / 1000));
+    const waitTxt = formatWaitBn(secLeft);
+    return res.status(429).json({
+      error: isSlowMode
+        ? `একটানা অনেক পোস্ট করেছেন—পরবর্তী পোস্ট করতে আরও ${waitTxt} অপেক্ষা করুন (প্রতি ৪ মিনিটে ১টি পোস্ট)।`
+        : `আরেকটি পোস্ট করতে অনুগ্রহ করে ${waitTxt} অপেক্ষা করুন (প্রতি ১ মিনিটে ১টি পোস্ট)।`
+    });
   }
-  if (!checkRateLimit(`post:${ipHash}`, 8, 15 * 60 * 1000)) {
+  if (!checkRateLimit(`post:${ipHash}`, 10, 15 * 60 * 1000)) {
     return res.status(429).json({ error: 'অনেক দ্রুত পোস্ট করছেন—কিছুক্ষণ পর আবার চেষ্টা করুন।' });
   }
 
@@ -1623,6 +1650,16 @@ app.post('/api/posts', (req, res) => {
   lastPostTsByKey.set(cooldownKey, nowPostTs);
   lastPostTsByKey.set(`ip:${ipHash}`, nowPostTs);
   if (lastPostTsByKey.size > 10000) lastPostTsByKey.clear();
+
+  // Track 10-minute burst per IP: 4 posts in 10 min => 4-minute cooldown for 1 hour
+  const prevHits = (recentPostTsByIp.get(ipHash) || []).filter((ts) => nowPostTs - ts <= POST_BURST_WINDOW_MS);
+  prevHits.push(nowPostTs);
+  recentPostTsByIp.set(ipHash, prevHits);
+  if (prevHits.length >= POST_BURST_THRESHOLD) {
+    postSlowModeUntilByIp.set(ipHash, nowPostTs + POST_SLOW_DURATION_MS);
+  }
+  if (recentPostTsByIp.size > 10000) recentPostTsByIp.clear();
+  if (postSlowModeUntilByIp.size > 10000) postSlowModeUntilByIp.clear();
   if (posts.length > MAX_POSTS) posts.length = MAX_POSTS;
   savePostsToDisk(false);
   const pubPost = toPublicPost(newPost, false);
