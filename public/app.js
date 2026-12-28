@@ -13,7 +13,7 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '55';
+  const CLIENT_APP_VERSION = '56';
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
