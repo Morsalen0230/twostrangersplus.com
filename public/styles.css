@@ -1601,7 +1601,27 @@ body.in-chat-view .chat-shell {
   color: var(--heading);
   user-select: all;
 }
-.error-msg { color: var(--danger); font-size: 0.82rem; font-weight: 600; }
+.error-msg {
+  color: var(--danger);
+  font-size: 0.83rem;
+  font-weight: 600;
+  background: rgba(239, 68, 68, 0.09);
+  border: 1px solid rgba(239, 68, 68, 0.32);
+  border-radius: 10px;
+  padding: 9px 12px;
+  margin: 0;
+  line-height: 1.45;
+}
+.field-status {
+  margin: 4px 0 0;
+  font-size: 0.77rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.field-status.is-ok { color: var(--accent-text); }
+.field-status.is-err { color: var(--danger); }
+.field-status.is-checking { color: var(--muted); }
+.auth-switch-cta { margin-top: -2px; }
 
 /* Detail Modal & Comments */
 .detail-head-actions { display: flex; align-items: center; gap: 8px; }

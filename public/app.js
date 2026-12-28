@@ -13,7 +13,7 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '46';
+  const CLIENT_APP_VERSION = '47';
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
@@ -597,12 +597,15 @@
     authEmailGroup: $('authEmailGroup'),
     authEmail: $('authEmail'),
     authUsername: $('authUsername'),
+    authUserStatus: $('authUserStatus'),
     authDisplayGroup: $('authDisplayGroup'),
     authDisplayName: $('authDisplayName'),
     authAvatarGroup: $('authAvatarGroup'),
     authAvatarPicker: $('authAvatarPicker'),
     authPassword: $('authPassword'),
     authErr: $('authErr'),
+    authNoAccountCta: $('authNoAccountCta'),
+    authSwitchToRegBtn: $('authSwitchToRegBtn'),
     authSubmitBtn: $('authSubmitBtn'),
     openResetPaneBtn: $('openResetPaneBtn'),
     authResetPane: $('authResetPane'),
@@ -3393,6 +3396,73 @@
   }
 
   // Auth Modal Logic
+  let usernameCheckTimer = null;
+  let usernameTakenFlag = false;
+  let authSubmitting = false;
+
+  function showAuthError(msg, showCreateCta = false) {
+    if (el.authErr) {
+      el.authErr.textContent = msg;
+      el.authErr.classList.remove('hidden');
+      try { el.authErr.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch {}
+    }
+    if (el.authNoAccountCta) el.authNoAccountCta.classList.toggle('hidden', !showCreateCta);
+  }
+  function clearAuthError() {
+    if (el.authErr) el.authErr.classList.add('hidden');
+    if (el.authNoAccountCta) el.authNoAccountCta.classList.add('hidden');
+  }
+  function setUsernameStatus(msg, cls) {
+    if (!el.authUserStatus) return;
+    if (!msg) {
+      el.authUserStatus.textContent = '';
+      el.authUserStatus.className = 'field-status hidden';
+      return;
+    }
+    el.authUserStatus.textContent = msg;
+    el.authUserStatus.className = `field-status ${cls || ''}`;
+  }
+  function checkUsernameAvailabilityLive() {
+    clearTimeout(usernameCheckTimer);
+    usernameTakenFlag = false;
+    if (authMode !== 'register' || !el.authUsername) {
+      setUsernameStatus('', '');
+      return;
+    }
+    const raw = el.authUsername.value.replace(/\s+/g, '');
+    if (raw !== el.authUsername.value) el.authUsername.value = raw;
+    if (!raw) {
+      setUsernameStatus('', '');
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(raw)) {
+      usernameTakenFlag = true;
+      setUsernameStatus('ইউজারনেম ৩–২০ অক্ষরের (ইংরেজি অক্ষর, সংখ্যা বা _) হতে হবে।', 'is-err');
+      return;
+    }
+    setUsernameStatus('ইউজারনেম চেক করা হচ্ছে...', 'is-checking');
+    const targetVal = raw;
+    usernameCheckTimer = setTimeout(async () => {
+      if (authMode !== 'register' || !el.authUsername || el.authUsername.value.trim() !== targetVal) return;
+      try {
+        const res = await fetch(`/api/auth/check-username?u=${encodeURIComponent(targetVal)}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (authMode !== 'register' || !el.authUsername || el.authUsername.value.trim() !== targetVal) return;
+        if (data && data.ok) {
+          if (data.available) {
+            usernameTakenFlag = false;
+            setUsernameStatus('✓ এই ইউজারনেমটি নেওয়া যাবে', 'is-ok');
+          } else {
+            usernameTakenFlag = true;
+            setUsernameStatus(`✕ ${data.reason || 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে।'}`, 'is-err');
+          }
+        }
+      } catch {
+        setUsernameStatus('', '');
+      }
+    }, 300);
+  }
+
   function setAuthMode(mode) {
     authMode = mode === 'register' ? 'register' : 'login';
     const isReg = authMode === 'register';
@@ -3402,9 +3472,14 @@
     if (el.authEmail) el.authEmail.required = false;
     if (el.authDisplayGroup) el.authDisplayGroup.classList.toggle('hidden', !isReg);
     if (el.authAvatarGroup) el.authAvatarGroup.classList.toggle('hidden', !isReg);
-    if (el.authSubmitBtn) el.authSubmitBtn.textContent = isReg ? 'একাউন্ট খুলুন' : 'লগইন করুন';
+    if (el.authSubmitBtn) {
+      el.authSubmitBtn.disabled = false;
+      el.authSubmitBtn.textContent = isReg ? 'একাউন্ট খুলুন' : 'লগইন করুন';
+    }
     if (el.openResetPaneBtn) el.openResetPaneBtn.classList.toggle('hidden', isReg);
-    if (el.authErr) el.authErr.classList.add('hidden');
+    clearAuthError();
+    if (isReg) checkUsernameAvailabilityLive();
+    else { usernameTakenFlag = false; setUsernameStatus('', ''); }
   }
   function openAuthModal(mode = 'login') {
     setAuthMode(mode);
@@ -3414,6 +3489,22 @@
     showModal(el.authModal);
   }
   function closeAuthModal() { hideModal(el.authModal); }
+
+  if (el.authSwitchToRegBtn) {
+    el.authSwitchToRegBtn.addEventListener('click', () => {
+      setAuthMode('register');
+      if (el.authUsername) el.authUsername.focus();
+    });
+  }
+  if (el.authUsername) {
+    el.authUsername.addEventListener('input', () => {
+      clearAuthError();
+      if (authMode === 'register') checkUsernameAvailabilityLive();
+    });
+  }
+  if (el.authPassword) {
+    el.authPassword.addEventListener('input', clearAuthError);
+  }
 
   if (el.openResetPaneBtn) {
     el.openResetPaneBtn.addEventListener('click', () => {
@@ -3453,9 +3544,7 @@
         if (el.forgotForm) el.forgotForm.classList.add('hidden');
         if (el.resetForm) el.resetForm.classList.remove('hidden');
         if (el.resetInfoMsg) {
-          el.resetInfoMsg.textContent = data.devOtp
-            ? `${data.message} কোড: ${data.devOtp}`
-            : data.message;
+          el.resetInfoMsg.textContent = data.message || 'আপনার ইমেইলে ৬ সংখ্যার ভেরিফিকেশন কোড পাঠানো হয়েছে!';
         }
         if (el.resetOtp) el.resetOtp.focus();
       } catch {
@@ -3516,16 +3605,76 @@
   if (el.authForm) {
     el.authForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (el.authErr) el.authErr.classList.add('hidden');
-      const url = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const body = authMode === 'register'
-        ? { email: el.authEmail ? el.authEmail.value.trim() : '', username: el.authUsername.value.trim(), password: el.authPassword.value, displayName: el.authDisplayName.value.trim(), avatar: regAvatar }
-        : { username: el.authUsername.value.trim(), password: el.authPassword.value };
+      if (authSubmitting) return;
+      clearAuthError();
+      const usernameVal = (el.authUsername ? el.authUsername.value : '').trim();
+      const passwordVal = el.authPassword ? el.authPassword.value : '';
+      const emailVal = (el.authEmail ? el.authEmail.value : '').trim();
+      const isReg = authMode === 'register';
+
+      if (!usernameVal) {
+        showAuthError('ইউজারনেম লিখুন।');
+        if (el.authUsername) el.authUsername.focus();
+        return;
+      }
+      if (isReg) {
+        if (!/^[a-zA-Z0-9_]{3,20}$/.test(usernameVal)) {
+          showAuthError('ইউজারনেম ৩–২০ অক্ষরের (ইংরেজি অক্ষর, সংখ্যা বা _) হতে হবে।');
+          if (el.authUsername) el.authUsername.focus();
+          return;
+        }
+        if (usernameTakenFlag) {
+          showAuthError('এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে—অন্য ইউজারনেম দিন।');
+          if (el.authUsername) el.authUsername.focus();
+          return;
+        }
+        if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailVal)) {
+          showAuthError('সঠিক একটি ইমেইল এড্রেস দিন অথবা খালি রাখুন।');
+          if (el.authEmail) el.authEmail.focus();
+          return;
+        }
+      }
+      if (passwordVal.length < 6) {
+        showAuthError('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+        if (el.authPassword) el.authPassword.focus();
+        return;
+      }
+
+      authSubmitting = true;
+      const prevBtnText = el.authSubmitBtn ? el.authSubmitBtn.textContent : '';
+      if (el.authSubmitBtn) {
+        el.authSubmitBtn.disabled = true;
+        el.authSubmitBtn.textContent = isReg ? 'একাউন্ট তৈরি হচ্ছে...' : 'লগইন হচ্ছে...';
+      }
+
+      const url = isReg ? '/api/auth/register' : '/api/auth/login';
+      const body = isReg
+        ? { email: emailVal, username: usernameVal, password: passwordVal, displayName: el.authDisplayName ? el.authDisplayName.value.trim() : '', avatar: regAvatar }
+        : { username: usernameVal, password: passwordVal };
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12000);
       try {
-        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          if (el.authErr) { el.authErr.textContent = (data && data.error) || 'Failed'; el.authErr.classList.remove('hidden'); }
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: ctrl.signal
+        });
+        let data = null;
+        try { data = await res.json(); } catch {}
+        if (!res.ok || !data || !data.ok) {
+          const code = data && data.code;
+          const errText = (data && data.error) || (isReg ? 'একাউন্ট তৈরি করা যায়নি—আবার চেষ্টা করুন।' : 'লগইন করা যায়নি—আবার চেষ্টা করুন।');
+          showAuthError(errText, !isReg && code === 'NO_ACCOUNT');
+          if (code === 'WRONG_PASSWORD' && el.authPassword) {
+            el.authPassword.focus();
+            el.authPassword.select();
+          } else if (code === 'USERNAME_TAKEN') {
+            usernameTakenFlag = true;
+            setUsernameStatus(`✕ ${errText}`, 'is-err');
+            if (el.authUsername) el.authUsername.focus();
+          }
           return;
         }
         authToken = data.token;
@@ -3534,10 +3683,20 @@
         socket.emit('auth_socket', { token: authToken });
         renderAuthState();
         el.authForm.reset();
+        setUsernameStatus('', '');
+        clearAuthError();
         closeAuthModal();
-        showToast(authMode === 'register' ? 'একাউন্ট তৈরি ও লগইন সফল হয়েছে!' : 'সফলভাবে লগইন হয়েছে!');
-      } catch {
-        if (el.authErr) { el.authErr.textContent = 'Network error'; el.authErr.classList.remove('hidden'); }
+        showToast(isReg ? 'একাউন্ট তৈরি ও লগইন সফল হয়েছে!' : 'সফলভাবে লগইন হয়েছে!');
+      } catch (err) {
+        const isTimeout = err && err.name === 'AbortError';
+        showAuthError(isTimeout ? 'সার্ভার থেকে উত্তর আসতে দেরি হচ্ছে—আবার চেষ্টা করুন।' : 'ইন্টারনেট বা সার্ভার সংযোগে সমস্যা হয়েছে—আবার চেষ্টা করুন।');
+      } finally {
+        clearTimeout(timer);
+        authSubmitting = false;
+        if (el.authSubmitBtn) {
+          el.authSubmitBtn.disabled = false;
+          el.authSubmitBtn.textContent = prevBtnText || (authMode === 'register' ? 'একাউন্ট খুলুন' : 'লগইন করুন');
+        }
       }
     });
   }

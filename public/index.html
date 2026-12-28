@@ -99,7 +99,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=46" />
+  <link rel="stylesheet" href="/styles.css?v=47" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -851,7 +851,7 @@
             <button type="button" class="tab-btn active" id="authTabLogin">লগইন</button>
             <button type="button" class="tab-btn" id="authTabRegister">নতুন একাউন্ট</button>
           </div>
-          <form id="authForm" style="display:flex;flex-direction:column;gap:10px;" autocomplete="off">
+          <form id="authForm" style="display:flex;flex-direction:column;gap:10px;" autocomplete="off" novalidate>
             <div class="field-group hidden" id="authEmailGroup">
               <label class="field-label" for="authEmail">ইমেইল (ঐচ্ছিক — দিলে পাসওয়ার্ড ভুলে গেলে রিকভার করা যাবে)</label>
               <input type="email" id="authEmail" class="text-input" maxlength="120" placeholder="you@example.com (খালি রাখা যাবে)" />
@@ -859,6 +859,7 @@
             <div class="field-group">
               <label class="field-label" for="authUsername">ইউজারনেম</label>
               <input type="text" id="authUsername" class="text-input" minlength="3" maxlength="20" placeholder="যেমন: rafi_bd" required />
+              <p id="authUserStatus" class="field-status hidden"></p>
             </div>
             <div class="field-group hidden" id="authDisplayGroup">
               <label class="field-label" for="authDisplayName">ডিসপ্লে নাম (ঐচ্ছিক)</label>
@@ -876,6 +877,9 @@
               <input type="password" id="authPassword" class="text-input" minlength="6" maxlength="64" placeholder="কমপক্ষে ৬ অক্ষর" required />
             </div>
             <p id="authErr" class="error-msg hidden"></p>
+            <div id="authNoAccountCta" class="auth-switch-cta hidden">
+              <button type="button" id="authSwitchToRegBtn" class="btn-outline" style="width:100%;">নতুন একাউন্ট খুলুন →</button>
+            </div>
             <button type="submit" id="authSubmitBtn" class="btn-primary" style="width:100%;">লগইন করুন</button>
             <button type="button" id="openResetPaneBtn" class="btn-ghost" style="width:100%;border:none;font-size:0.78rem;color:var(--muted);">পাসওয়ার্ড ভুলে গেছেন? ইমেইল দিয়ে রিকভার করুন</button>
           </form>
@@ -982,6 +986,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=46"></script>
+  <script defer src="/app.js?v=47"></script>
 </body>
 </html>

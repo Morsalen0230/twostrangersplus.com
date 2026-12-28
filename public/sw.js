@@ -1,8 +1,8 @@
-const CACHE_NAME = 'twostrangersplus-shell-v46';
+const CACHE_NAME = 'twostrangersplus-shell-v47';
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=46',
-  '/app.js?v=46',
+  '/styles.css?v=47',
+  '/app.js?v=47',
   '/favicon.svg',
   '/bn-digits.woff2',
   '/icon-192.png',

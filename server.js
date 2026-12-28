@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '46';
+const APP_VERSION = '47';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -253,9 +253,28 @@ function hashPassword(password, salt) {
   return crypto.scryptSync(String(password), salt, 64).toString('hex');
 }
 
+function hashPasswordAsync(password, salt) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(String(password), salt, 64, (err, derivedKey) => {
+      if (err) return reject(err);
+      resolve(derivedKey.toString('hex'));
+    });
+  });
+}
+
 function verifyPassword(password, salt, expectedHex) {
   try {
     const a = Buffer.from(hashPassword(password, salt), 'hex');
+    const b = Buffer.from(String(expectedHex || ''), 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+async function verifyPasswordAsync(password, salt, expectedHex) {
+  try {
+    const a = Buffer.from(await hashPasswordAsync(password, salt), 'hex');
     const b = Buffer.from(String(expectedHex || ''), 'hex');
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   } catch {
@@ -2172,7 +2191,26 @@ app.post('/api/admin/pin', (req, res) => {
 // ============================================================
 // USERNAME-ONLY AUTH REST API (Required for Chat & Friends)
 // ============================================================
-app.post('/api/auth/register', (req, res) => {
+app.get('/api/auth/check-username', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`chkuser:${ipHash}`, 90, 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: 'Too many requests' });
+  }
+  const username = String(req.query.u || '').trim();
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+    return res.json({ ok: true, valid: false, available: false, reason: 'ইউজারনেম ৩–২০ অক্ষরের (ইংরেজি অক্ষর, সংখ্যা বা _) হতে হবে।' });
+  }
+  const taken = usersByUsername.has(username.toLowerCase());
+  return res.json({
+    ok: true,
+    valid: true,
+    available: !taken,
+    reason: taken ? 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে—অন্য ইউজারনেম দিন।' : ''
+  });
+});
+
+app.post('/api/auth/register', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const ipHash = hashIp(getClientIp(req));
   if (!checkRateLimit(`auth:${ipHash}`, 12, 60 * 1000)) {
@@ -2187,7 +2225,7 @@ app.post('/api/auth/register', (req, res) => {
     }
     for (const existing of usersByUsername.values()) {
       if (existing.email && existing.email.toLowerCase() === email) {
-        return res.status(409).json({ error: 'এই ইমেইল দিয়ে ইতিমধ্যেই একটি একাউন্ট খোলা আছে।' });
+        return res.status(409).json({ error: 'এই ইমেইল দিয়ে ইতিমধ্যেই একটি একাউন্ট খোলা আছে।', code: 'EMAIL_TAKEN' });
       }
     }
   }
@@ -2196,7 +2234,7 @@ app.post('/api/auth/register', (req, res) => {
   }
   const lower = username.toLowerCase();
   if (usersByUsername.has(lower)) {
-    return res.status(409).json({ error: 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে।' });
+    return res.status(409).json({ error: 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে—অন্য ইউজারনেম দিন।', code: 'USERNAME_TAKEN' });
   }
   if (password.length < 6 || password.length > 64) {
     return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
@@ -2204,7 +2242,10 @@ app.post('/api/auth/register', (req, res) => {
   const displayName = String((req.body && req.body.displayName) || '').trim().slice(0, 24) || username;
   const avatar = normalizeAvatar(req.body && req.body.avatar, username);
   const salt = crypto.randomBytes(16).toString('hex');
-  const passwordHash = hashPassword(password, salt);
+  const passwordHash = await hashPasswordAsync(password, salt);
+  if (usersByUsername.has(lower)) {
+    return res.status(409).json({ error: 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে—অন্য ইউজারনেম দিন।', code: 'USERNAME_TAKEN' });
+  }
   const recoveryCode = generateRecoveryCode();
   const user = { email, username, displayName, bio: '', city: '', birthYear: null, avatar, salt, passwordHash, recoveryCode, friends: [], createdAt: Date.now() };
   usersByUsername.set(lower, user);
@@ -2214,21 +2255,47 @@ app.post('/api/auth/register', (req, res) => {
   return res.json({ ok: true, token, user: toPublicUser(user), recoveryCode });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const ipHash = hashIp(getClientIp(req));
-  if (!checkRateLimit(`auth:${ipHash}`, 12, 60 * 1000)) {
+  if (!checkRateLimit(`auth:${ipHash}`, 15, 60 * 1000)) {
     return res.status(429).json({ error: 'অনেকবার চেষ্টা করেছেন—১ মিনিট পর চেষ্টা করুন।' });
   }
-  const username = String((req.body && req.body.username) || '').trim();
+  const rawInput = String((req.body && req.body.username) || '').trim();
   const password = String((req.body && req.body.password) || '');
-  const lower = username.toLowerCase();
-  const user = usersByUsername.get(lower);
-  if (!user || !verifyPassword(password, user.salt, user.passwordHash)) {
-    return res.status(401).json({ error: 'ইউজারনেম বা পাসওয়ার্ড ভুল হয়েছে।' });
+  if (!rawInput) {
+    return res.status(400).json({ error: 'ইউজারনেম লিখুন।' });
+  }
+  if (!password) {
+    return res.status(400).json({ error: 'পাসওয়ার্ড লিখুন।' });
+  }
+  const lower = rawInput.toLowerCase();
+  let user = usersByUsername.get(lower);
+  let resolvedLower = lower;
+  if (!user && lower.includes('@')) {
+    for (const [k, u] of usersByUsername.entries()) {
+      if (u.email && u.email.toLowerCase() === lower) {
+        user = u;
+        resolvedLower = k;
+        break;
+      }
+    }
+  }
+  if (!user) {
+    return res.status(404).json({
+      error: 'এই ইউজারনেমে কোনো একাউন্ট নেই! নিচের বাটনে ক্লিক করে নতুন একাউন্ট খুলুন।',
+      code: 'NO_ACCOUNT'
+    });
+  }
+  const passOk = await verifyPasswordAsync(password, user.salt, user.passwordHash);
+  if (!passOk) {
+    return res.status(401).json({
+      error: 'পাসওয়ার্ড ভুল হয়েছে! সঠিক পাসওয়ার্ড দিন অথবা রিকভার করুন।',
+      code: 'WRONG_PASSWORD'
+    });
   }
   const token = crypto.randomBytes(32).toString('hex');
-  sessionsByToken.set(token, { usernameLower: lower, createdAt: Date.now() });
+  sessionsByToken.set(token, { usernameLower: resolvedLower, createdAt: Date.now() });
   saveUsersToDisk(false);
   return res.json({ ok: true, token, user: toPublicUser(user) });
 });
@@ -2712,6 +2779,7 @@ async function sendResetOtpEmail(toEmail, username, otp) {
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
@@ -2769,16 +2837,18 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     attempts: 0
   });
   const mailResult = await sendResetOtpEmail(email, foundUser.username, otp);
-  const payload = {
+  if (!mailResult.sent) {
+    passwordResetOtps.delete(email);
+    return res.status(503).json({
+      error: 'এই মুহূর্তে ইমেইলে কোড পাঠানো যাচ্ছে না—কিছুক্ষণ পর আবার চেষ্টা করুন।'
+    });
+  }
+  return res.json({
     ok: true,
-    emailSent: mailResult.sent,
+    emailSent: true,
     usernameHint: foundUser.username,
-    message: mailResult.sent
-      ? 'আপনার ইমেইলে ৬ সংখ্যার ভেরিফিকেশন কোড পাঠানো হয়েছে!'
-      : 'ইমেইল সার্ভার (RESEND_API_KEY) সেট করা না থাকায় লোকাল টেস্ট কোড নিচে দেখানো হলো।'
-  };
-  if (!mailResult.sent) payload.devOtp = otp;
-  return res.json(payload);
+    message: 'আপনার ইমেইলে ৬ সংখ্যার ভেরিফিকেশন কোড পাঠানো হয়েছে! (ইনবক্স বা Spam ফোল্ডার চেক করুন)'
+  });
 });
 
 app.post('/api/auth/reset-password', (req, res) => {
