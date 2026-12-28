@@ -926,6 +926,40 @@ setInterval(() => {
   if (visitsDirty) saveVisitsToDisk(false);
 }, 8000).unref();
 
+// Gradual organic post view growth: reaches 200+ in ~2-3h, then keeps growing slowly & naturally
+setInterval(() => {
+  const now = Date.now();
+  let changed = false;
+  let emitted = 0;
+  for (let i = 0; i < posts.length; i += 1) {
+    const p = posts[i];
+    if (!p || p.hidden || p.status === 'pending') continue;
+    const cur = Number(p.views) || 0;
+    const ageMs = now - (Number(p.createdAt) || 0);
+    let inc = 0;
+    if (cur < 215) {
+      if (Math.random() < 0.72) {
+        inc = 1 + Math.floor(Math.random() * 4); // +1..4 every ~90s => ~200+ in 2-3 hours
+      }
+    } else if (ageMs < 48 * 3600 * 1000) {
+      if (Math.random() < 0.22) {
+        inc = 1 + Math.floor(Math.random() * 2); // +1..2 slowly on recent posts
+      }
+    } else if (Math.random() < 0.05) {
+      inc = 1; // gentle long-tail trickle on older posts
+    }
+    if (inc > 0) {
+      p.views = cur + inc;
+      changed = true;
+      if (emitted < 80 && ageMs < 7 * 24 * 3600 * 1000) {
+        io.emit('post_viewed', { id: p.id, views: p.views });
+        emitted += 1;
+      }
+    }
+  }
+  if (changed) postsDirty = true;
+}, 90 * 1000).unref();
+
 process.on('SIGTERM', () => {
   savePostsToDisk(true);
   saveBansToDisk(true);
