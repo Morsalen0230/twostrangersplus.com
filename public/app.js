@@ -13,7 +13,7 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '51';
+  const CLIENT_APP_VERSION = '52';
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
@@ -341,15 +341,15 @@
     const arr = Array.from(myPostIdsSet).slice(-200);
     myPostIdsSet = new Set(arr);
     try { localStorage.setItem(MY_POST_IDS_KEY, JSON.stringify(arr)); } catch {}
+    try { if (typeof socket !== 'undefined' && socket && socket.connected) socket.emit('watch_my_posts', { ids: [id] }); } catch {}
   }
   function isOwnPost(post) {
-    if (!post || !post.id) return false;
-    if (myPostIdsSet.has(post.id)) return true;
-    if (currentUser && post.isVerifiedAuthor && post.authorUsername &&
-        post.authorUsername.toLowerCase() === currentUser.username.toLowerCase()) {
-      return true;
-    }
-    return false;
+    if (!post || !post.id || !currentUser || !currentUser.username) return false;
+    return Boolean(
+      post.isVerifiedAuthor &&
+      post.authorUsername &&
+      post.authorUsername.toLowerCase() === currentUser.username.toLowerCase()
+    );
   }
   function formatViewCount(n) {
     const v = Math.max(1, Number(n) || 0);
@@ -2936,6 +2936,9 @@
 
   socket.on('connect', () => {
     if (authToken) socket.emit('auth_socket', { token: authToken });
+    if (myPostIdsSet.size > 0) {
+      socket.emit('watch_my_posts', { ids: Array.from(myPostIdsSet).slice(-30) });
+    }
     if (chatState === 'connected' && activeRoomId) {
       socket.emit('resume_room', { roomId: activeRoomId });
     } else if (chatState === 'searching') {

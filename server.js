@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '51';
+const APP_VERSION = '52';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -927,9 +927,17 @@ setInterval(() => {
 }, 8000).unref();
 
 function emitPostViewToOwner(post) {
-  if (!post || !post.ownerUsername) return;
-  const sid = onlineByUser.get(String(post.ownerUsername).toLowerCase());
-  if (sid) io.to(sid).emit('post_viewed', { id: post.id, views: post.views });
+  if (!post || !post.id) return;
+  const room = `owner:${post.id}`;
+  const payload = { id: post.id, views: post.views };
+  io.to(room).emit('post_viewed', payload);
+  if (post.ownerUsername) {
+    const sid = onlineByUser.get(String(post.ownerUsername).toLowerCase());
+    const roomSet = io.sockets.adapter.rooms.get(room);
+    if (sid && (!roomSet || !roomSet.has(sid))) {
+      io.to(sid).emit('post_viewed', payload);
+    }
+  }
 }
 
 // Gradual organic post view growth: reaches 200+ in ~2-3h, then keeps growing slowly & naturally
@@ -3132,6 +3140,16 @@ io.on('connection', (socket) => {
   recordVisit(sockIpHash);
   socket.emit('app_version', { v: APP_VERSION });
   broadcastChatStats();
+
+  socket.on('watch_my_posts', (d = {}) => {
+    const ids = Array.isArray(d && d.ids) ? d.ids.slice(-30) : [];
+    for (const rawId of ids) {
+      const clean = String(rawId || '').trim();
+      if (/^[a-zA-Z0-9_-]{4,40}$/.test(clean)) {
+        socket.join(`owner:${clean}`);
+      }
+    }
+  });
 
   function getOrCreateChatState() {
     let st = chatUsers.get(socket.id);
