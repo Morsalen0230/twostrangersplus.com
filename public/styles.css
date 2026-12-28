@@ -2091,3 +2091,68 @@ body.in-chat-view .chat-shell {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Compact SEO About & FAQ Section above footer */
+body.in-chat-view .seo-faq-section { display: none !important; }
+.seo-faq-section {
+  max-width: 720px;
+  margin: 18px auto 0;
+  padding: 0 14px;
+}
+.seo-faq-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.seo-faq-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--heading);
+  line-height: 1.4;
+}
+.seo-faq-intro {
+  font-size: 0.83rem;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.seo-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.seo-faq-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--surface-alt);
+}
+.seo-faq-item summary {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--heading);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.seo-faq-item summary::-webkit-details-marker { display: none; }
+.seo-faq-item summary::after {
+  content: '+';
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.seo-faq-item[open] summary::after { content: '−'; color: var(--accent-text); }
+.seo-faq-item p {
+  margin-top: 7px;
+  font-size: 0.81rem;
+  color: var(--text);
+  line-height: 1.55;
+}
