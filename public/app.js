@@ -1,10 +1,43 @@
 (() => {
   // Register ultra-light PWA Service Worker
   if ('serviceWorker' in navigator) {
+    let swHadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!swHadController) { swHadController = true; return; }
+      scheduleSafeAutoReload('sw');
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('/sw.js').then((reg) => {
+        if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+      }).catch(() => {});
     });
   }
+
+  const CLIENT_APP_VERSION = '45';
+  let pendingVersionReload = false;
+  function canReloadSafelyNow() {
+    if (chatState === 'connected' || chatState === 'dm') return false;
+    if (el.writeModal && !el.writeModal.classList.contains('hidden')) return false;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ae.type !== 'button' && ae.type !== 'submit'))) return false;
+    return true;
+  }
+  function scheduleSafeAutoReload(tag) {
+    const key = `mk_reloaded_${tag}_${CLIENT_APP_VERSION}`;
+    if (sessionStorage.getItem(key) === '1') return;
+    if (canReloadSafelyNow()) {
+      sessionStorage.setItem(key, '1');
+      location.reload();
+    } else {
+      pendingVersionReload = true;
+    }
+  }
+  setInterval(() => {
+    if (pendingVersionReload && canReloadSafelyNow()) {
+      pendingVersionReload = false;
+      location.reload();
+    }
+  }, 5000);
 
   const I18N = {
     bn: {
@@ -456,6 +489,11 @@
     myPostsEmpty: $('myPostsEmpty'),
     editProfileForm: $('editProfileForm'),
     profileAvatarPicker: $('profileAvatarPicker'),
+    uploadAvatarBtn: $('uploadAvatarBtn'),
+    uploadAvatarThumb: $('uploadAvatarThumb'),
+    uploadAvatarLbl: $('uploadAvatarLbl'),
+    profileAvatarFile: $('profileAvatarFile'),
+    avatarUploadMeta: $('avatarUploadMeta'),
     editDisplayName: $('editDisplayName'),
     editCity: $('editCity'),
     editBirthYear: $('editBirthYear'),
@@ -583,6 +621,9 @@
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   function avatarSvg(kind) {
+    if (typeof kind === 'string' && (kind.startsWith('/avatars/') || kind.startsWith('data:image/'))) {
+      return `<img src="${escHtml(kind)}" alt="Avatar" class="avatar-photo" loading="lazy" decoding="async" />`;
+    }
     return `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#${kind === 'girl' ? 'ico-avatar-girl' : 'ico-avatar-boy'}"></use></svg>`;
   }
 
@@ -874,6 +915,7 @@
     }
     const time = document.createElement('span');
     time.className = 'card-time';
+    time.dataset.ts = String(post.createdAt || Date.now());
     time.textContent = formatRelativeTime(post.createdAt);
     authorStack.appendChild(author);
     authorStack.appendChild(time);
@@ -1133,6 +1175,7 @@
 
     const timeEl = document.createElement('span');
     timeEl.className = 'comment-time';
+    timeEl.dataset.ts = String(c.createdAt || Date.now());
     timeEl.textContent = formatRelativeTime(c.createdAt);
     head.appendChild(authorWrap);
     head.appendChild(timeEl);
@@ -1154,7 +1197,79 @@
     repBtn.type = 'button';
     repBtn.className = 'comment-reply-btn';
     repBtn.textContent = lang === 'bn' ? 'রিপ্লাই' : 'Reply';
-    repBtn.addEventListener('click', () => setReplyTarget(c));
+    repBtn.addEventListener('click', () => {
+      if (!activeDetailPost || !el.commentsList) return;
+      const existing = box.querySelector('.inline-reply-box');
+      if (existing) { existing.remove(); return; }
+      el.commentsList.querySelectorAll('.inline-reply-box').forEach((n) => n.remove());
+      const wrap = document.createElement('form');
+      wrap.className = 'inline-reply-box';
+      wrap.autocomplete = 'off';
+      const targetName = c.authorTag || 'নামহীন';
+      wrap.innerHTML = `
+        <div class="inline-reply-head">
+          <span>${lang === 'bn' ? `রিপ্লাই দিচ্ছেন: ${escHtml(targetName)}` : `Replying to ${escHtml(targetName)}`}</span>
+          <button type="button" class="reply-cancel-btn" aria-label="Cancel">&times;</button>
+        </div>
+        <div class="inline-reply-row">
+          <input type="text" class="inline-reply-input" maxlength="500" minlength="2" required placeholder="${lang === 'bn' ? 'এখানেই রিপ্লাই লিখুন...' : 'Write a reply...'}" />
+          <button type="submit" class="btn-primary sm">${lang === 'bn' ? 'পাঠান' : 'Send'}</button>
+        </div>`;
+      const cancelBtn = wrap.querySelector('.reply-cancel-btn');
+      const inp = wrap.querySelector('.inline-reply-input');
+      const sendBtn = wrap.querySelector('button[type="submit"]');
+      cancelBtn.addEventListener('click', () => wrap.remove());
+      wrap.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const text = inp.value.trim();
+        if (text.length < 2 || sendBtn.disabled) return;
+        sendBtn.disabled = true;
+        try {
+          const headers = { 'Content-Type': 'application/json' };
+          if (authToken) headers.Authorization = `Bearer ${authToken}`;
+          const res = await fetch(`/api/posts/${encodeURIComponent(activeDetailPost.id)}/comments`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ body: text, parentId: c.id })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            showToast((data && data.error) || 'Failed');
+            return;
+          }
+          wrap.remove();
+          playUiSound('reply');
+          if (data.pending) {
+            showToast(lang === 'bn' ? 'আপনার মন্তব্যটি রিভিউয়ের জন্য জমা হয়েছে।' : 'Your reply has been submitted for review.');
+            return;
+          }
+          rememberMyCommentId(data.comment && data.comment.id);
+          if (!Array.isArray(activeDetailPost.comments)) activeDetailPost.comments = [];
+          if (data.comment && !activeDetailPost.comments.some((x) => x.id === data.comment.id)) {
+            activeDetailPost.comments.push(data.comment);
+          }
+          activeDetailPost.commentCount = data.commentCount;
+          const inFeed = loadedPosts.find((p) => p.id === activeDetailPost.id);
+          if (inFeed) {
+            inFeed.commentCount = data.commentCount;
+            if (Array.isArray(inFeed.comments) && data.comment && !inFeed.comments.some((x) => x.id === data.comment.id)) {
+              inFeed.comments.push(data.comment);
+            }
+          }
+          const bodyEl = el.detailModal ? el.detailModal.querySelector('.modal-body') : null;
+          const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
+          renderDetailModal(activeDetailPost, false);
+          if (bodyEl) bodyEl.scrollTop = prevScroll;
+          const cardLbl = el.feedGrid && el.feedGrid.querySelector(`.post-card[data-post-id="${CSS.escape(activeDetailPost.id)}"] [data-cmt-count="1"] .cmt-lbl`);
+          if (cardLbl) cardLbl.textContent = `${t('commentsLabel')} (${data.commentCount || 0})`;
+          showToast(t('commented'));
+        } catch {} finally {
+          sendBtn.disabled = false;
+        }
+      });
+      box.appendChild(wrap);
+      inp.focus();
+    });
     foot.appendChild(spacer);
     foot.appendChild(repBtn);
 
@@ -1193,7 +1308,10 @@
     if (el.detailTitle) { el.detailTitle.textContent = post.title || ''; el.detailTitle.classList.toggle('hidden', !post.title); }
     if (el.detailBody) el.detailBody.textContent = post.body;
     if (el.detailAuthor) el.detailAuthor.textContent = `— ${post.authorTag || 'নামহীন'}`;
-    if (el.detailTime) el.detailTime.textContent = formatRelativeTime(post.createdAt);
+    if (el.detailTime) {
+      el.detailTime.dataset.ts = String(post.createdAt || Date.now());
+      el.detailTime.textContent = formatRelativeTime(post.createdAt);
+    }
     renderDetailReactions(post);
     const cmts = Array.isArray(post.comments) ? post.comments : [];
     const displayCount = Array.isArray(post.comments) ? cmts.length : (post.commentCount || 0);
@@ -2376,6 +2494,103 @@
   if (el.soundToggleBtn) el.soundToggleBtn.addEventListener('click', () => toggleUiSound(false));
   if (el.chatSoundBtn) el.chatSoundBtn.addEventListener('click', () => toggleUiSound(true));
 
+  let pendingAvatarData = '';
+
+  async function compressAvatarUnder100KB(file) {
+    const TARGET_BYTES = 92 * 1024;
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = url;
+      });
+      const testC = document.createElement('canvas');
+      testC.width = 2; testC.height = 2;
+      const supportsWebp = testC.toDataURL('image/webp').startsWith('data:image/webp');
+      const mime = supportsWebp ? 'image/webp' : 'image/jpeg';
+      const fmt = supportsWebp ? 'WebP' : 'JPEG';
+      const calcBytes = (d) => Math.floor(((d.split(',')[1] || '').length * 3) / 4);
+
+      const sw = img.naturalWidth || 1;
+      const sh = img.naturalHeight || 1;
+      const side = Math.min(sw, sh);
+      const sx = Math.floor((sw - side) / 2);
+      // For portrait selfies (sh > sw), bias crop slightly upward so head & face stay centered
+      const sy = sh > sw ? Math.floor((sh - side) * 0.22) : Math.floor((sh - side) / 2);
+
+      const sizes = [320, 256, 200, 160];
+      const qualities = [0.84, 0.72, 0.6, 0.48, 0.36];
+      let best = { dataUrl: '', bytes: Infinity, fmt };
+      for (const sz of sizes) {
+        const canvas = document.createElement('canvas');
+        canvas.width = sz; canvas.height = sz;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, sz, sz);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, sz, sz);
+        for (const q of qualities) {
+          const dataUrl = canvas.toDataURL(mime, q);
+          const bytes = calcBytes(dataUrl);
+          if (bytes < best.bytes) best = { dataUrl, bytes, fmt };
+          if (bytes <= TARGET_BYTES) return { dataUrl, bytes, fmt };
+        }
+      }
+      return best;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  if (el.uploadAvatarBtn && el.profileAvatarFile) {
+    el.uploadAvatarBtn.addEventListener('click', () => el.profileAvatarFile.click());
+    el.profileAvatarFile.addEventListener('change', async () => {
+      const file = el.profileAvatarFile.files && el.profileAvatarFile.files[0];
+      if (!file) return;
+      if (!file.type || !file.type.startsWith('image/')) {
+        if (el.editProfileErr) { el.editProfileErr.textContent = 'সঠিক একটি ছবি সিলেক্ট করুন।'; el.editProfileErr.classList.remove('hidden'); }
+        return;
+      }
+      if (el.editProfileErr) el.editProfileErr.classList.add('hidden');
+      if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'কম্প্রেস হচ্ছে...';
+      try {
+        const origKB = Math.round(file.size / 1024);
+        const res = await compressAvatarUnder100KB(file);
+        if (!res || !res.dataUrl || res.bytes > 105 * 1024) {
+          pendingAvatarData = '';
+          if (el.editProfileErr) { el.editProfileErr.textContent = 'ছবিটি ১০০ KB-এর নিচে কম্প্রেস করা যায়নি।'; el.editProfileErr.classList.remove('hidden'); }
+          if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'ছবি দিন';
+          return;
+        }
+        pendingAvatarData = res.dataUrl;
+        const newKB = Math.max(1, Math.round(res.bytes / 1024));
+        if (el.uploadAvatarThumb) el.uploadAvatarThumb.innerHTML = `<img src="${res.dataUrl}" alt="Preview" />`;
+        if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'ছবি বদলান';
+        if (el.avatarUploadMeta) {
+          el.avatarUploadMeta.textContent = `✓ ${origKB} KB → ${newKB} KB (${res.fmt}) — নিচে "প্রোফাইল সেভ করুন" চাপুন`;
+          el.avatarUploadMeta.classList.remove('hidden');
+        }
+        if (el.profileAvatarPicker) {
+          el.profileAvatarPicker.querySelectorAll('.av-pick').forEach((b) => b.classList.toggle('active', b === el.uploadAvatarBtn));
+        }
+      } catch {
+        pendingAvatarData = '';
+        if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'ছবি দিন';
+      }
+    });
+  }
+
+  if (el.profileAvatarPicker) {
+    el.profileAvatarPicker.querySelectorAll('.av-pick[data-av]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pendingAvatarData = '';
+        if (el.avatarUploadMeta) el.avatarUploadMeta.classList.add('hidden');
+        if (el.uploadAvatarBtn) el.uploadAvatarBtn.classList.remove('active');
+      });
+    });
+  }
+
   if (el.editProfileForm) {
     el.editProfileForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2391,7 +2606,8 @@
             birthYear: el.editBirthYear ? el.editBirthYear.value : '',
             email: el.editEmail ? el.editEmail.value.trim() : '',
             bio: el.editBio.value.trim(),
-            avatar: editProfileAvatar
+            avatar: pendingAvatarData ? undefined : editProfileAvatar,
+            avatarData: pendingAvatarData || undefined
           })
         });
         const data = await res.json();
@@ -2399,8 +2615,12 @@
           if (el.editProfileErr) { el.editProfileErr.textContent = (data && data.error) || 'Failed'; el.editProfileErr.classList.remove('hidden'); }
           return;
         }
+        pendingAvatarData = '';
+        if (el.profileAvatarFile) el.profileAvatarFile.value = '';
+        if (el.avatarUploadMeta) el.avatarUploadMeta.classList.add('hidden');
         currentUser = data.user;
         renderAuthState();
+        renderFeed();
         showToast(lang === 'bn' ? 'প্রোফাইল আপডেট হয়েছে!' : 'Profile updated!');
       } catch {
         if (el.editProfileErr) { el.editProfileErr.textContent = 'Network error'; el.editProfileErr.classList.remove('hidden'); }
@@ -2690,6 +2910,12 @@
     } catch {}
   }
 
+  socket.on('app_version', (d = {}) => {
+    if (d && d.v && String(d.v) !== CLIENT_APP_VERSION) {
+      scheduleSafeAutoReload(`v${d.v}`);
+    }
+  });
+
   socket.on('site_announcement', (ann) => {
     renderSiteAnnouncement(ann);
   });
@@ -2706,6 +2932,7 @@
     if (el.emptyState) el.emptyState.classList.add('hidden');
     const card = createPostCard(post);
     card.classList.add('live-in');
+    if (postViewObserver) postViewObserver.observe(card);
     const badgesEl = card.querySelector('.card-badges');
     if (badgesEl) {
       const liveBadge = document.createElement('span');
@@ -2763,6 +2990,21 @@
     } else {
       loadedPosts.push(post);
       el.feedGrid.appendChild(card);
+    }
+  });
+
+  // Real-time live View Counter update (in-place, visible only to post owner)
+  socket.on('post_viewed', (d = {}) => {
+    if (!d || !d.id || typeof d.views !== 'number') return;
+    const item = loadedPosts.find((p) => p.id === d.id);
+    if (item) item.views = d.views;
+    const inMine = myPostsCache.find((p) => p.id === d.id);
+    if (inMine) inMine.views = d.views;
+    if (activeDetailPost && activeDetailPost.id === d.id) activeDetailPost.views = d.views;
+    if (el.feedGrid) {
+      const card = el.feedGrid.querySelector(`.post-card[data-post-id="${CSS.escape(d.id)}"]`);
+      const vSpan = card && card.querySelector('.post-views-pill span');
+      if (vSpan) vSpan.textContent = formatViewCount(d.views);
     }
   });
 
@@ -3574,7 +3816,6 @@
           method: 'POST', headers: commentHeaders,
           body: JSON.stringify({
             body: el.commentBodyInput.value.trim(),
-            authorTag: el.commentAuthorInput.value.trim(),
             parentId: activeReplyParentId || undefined
           })
         });
@@ -3586,6 +3827,12 @@
         el.commentBodyInput.value = '';
         clearReplyTarget();
         playUiSound('reply');
+        if (data.pending) {
+          showToast(lang === 'bn'
+            ? 'আপনার মন্তব্যটি রিভিউয়ের জন্য জমা হয়েছে।'
+            : 'Your comment has been submitted for review.');
+          return;
+        }
         rememberMyCommentId(data.comment && data.comment.id);
         if (!Array.isArray(activeDetailPost.comments)) activeDetailPost.comments = [];
         if (data.comment && !activeDetailPost.comments.some((c) => c.id === data.comment.id)) {
@@ -3699,4 +3946,15 @@
   setTimeout(() => {
     if (!socket.connected) socket.connect();
   }, 180);
+
+  // Live relative-time ticker: automatically updates "এইমাত্র" -> "1 মি. আগে" -> "2 মি. আগে" without reloading!
+  setInterval(() => {
+    document.querySelectorAll('[data-ts]').forEach((node) => {
+      const ts = Number(node.dataset.ts);
+      if (ts > 0) {
+        const nextText = formatRelativeTime(ts);
+        if (node.textContent !== nextText) node.textContent = nextText;
+      }
+    });
+  }, 30000);
 })();

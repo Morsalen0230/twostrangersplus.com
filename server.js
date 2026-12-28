@@ -39,6 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
+const APP_VERSION = '45';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -57,6 +58,36 @@ const POSTS_FILE = resolveDataFile('posts.json');
 const BANS_FILE = resolveDataFile('bans.json');
 const ADMIN_PIN_FILE = resolveDataFile('admin-pin.json');
 const USERS_FILE = resolveDataFile('users.json');
+const AVATARS_DIR = path.join(path.dirname(USERS_FILE), 'avatars');
+try { fs.mkdirSync(AVATARS_DIR, { recursive: true }); } catch {}
+
+function saveUserAvatar(dataUrl) {
+  if (!dataUrl || typeof dataUrl !== 'string') return { url: '' };
+  const m = dataUrl.match(/^data:image\/(webp|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return { error: 'শুধুমাত্র WebP বা JPEG ছবি সাপোর্ট করে।' };
+  const ext = m[1] === 'webp' ? 'webp' : 'jpg';
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length < 100 || buf.length > 110 * 1024) {
+    return { error: 'প্রোফাইল ছবির সাইজ ১০০ KB-এর নিচে হতে হবে।' };
+  }
+  const isWebp = ext === 'webp' && buf.length >= 12 && buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
+  const isJpeg = ext === 'jpg' && buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8;
+  if (!isWebp && !isJpeg) return { error: 'সঠিক ছবির ফাইল সিলেক্ট করুন।' };
+  const filename = `av_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  try {
+    fs.mkdirSync(AVATARS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(AVATARS_DIR, filename), buf);
+    return { url: `/avatars/${filename}` };
+  } catch {
+    return { error: 'ছবি সেভ করা যায়নি।' };
+  }
+}
+
+function deleteUserAvatarFile(avatarPath) {
+  const m = String(avatarPath || '').match(/^\/avatars\/(av_[a-z0-9_-]{8,36}\.(?:webp|jpg))$/i);
+  if (!m) return;
+  try { fs.unlinkSync(path.join(AVATARS_DIR, m[1])); } catch {}
+}
 const SETTINGS_FILE = resolveDataFile('settings.json');
 const DMS_FILE = resolveDataFile('dms.json');
 const VISITS_FILE = resolveDataFile('visits.json');
@@ -239,6 +270,7 @@ function generateRecoveryCode() {
 }
 
 function normalizeAvatar(val, seed = '') {
+  if (typeof val === 'string' && /^\/avatars\/av_[a-z0-9_-]{8,36}\.(webp|jpg)$/i.test(val)) return val;
   if (val === 'boy' || val === 'girl') return val;
   let sum = 0;
   for (let i = 0; i < String(seed).length; i++) sum += String(seed).charCodeAt(i);
@@ -978,11 +1010,14 @@ const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|21\s*\+|dirty\s*(?:chat|talk|fun|mind|min
 const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
 const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
 
+const AUTO_HOLD_BANGLA_STEM_RE = /(চুদা|চুদি|চোদা|চোদি|চুদে|চোদনা|মাদারচোদ|বাইনচোদ|বোকাচোদা|মাগি|মাগী|খানকি|খানকী|ভোদা|গুদের|বাঁড়া|রান্ডি|বেশ্যা|সাওয়া|শাওয়া)/;
+
 function needsManualReview(text) {
   const { raw, deSplit, leet, squeezed } = normalizeForModeration(text);
   if (
     AUTO_HOLD_LATIN_RE.test(raw) || AUTO_HOLD_LATIN_RE.test(deSplit) || AUTO_HOLD_LATIN_RE.test(leet) || AUTO_HOLD_LATIN_RE.test(squeezed)
     || AUTO_HOLD_BANGLA_RE.test(raw) || AUTO_HOLD_BANGLA_RE.test(deSplit)
+    || AUTO_HOLD_BANGLA_STEM_RE.test(raw) || AUTO_HOLD_BANGLA_STEM_RE.test(deSplit)
     || AUTO_HOLD_OBFUSCATED_RE.test(raw)
     || AUTO_HOLD_SOLICIT_RE.test(raw) || AUTO_HOLD_SOLICIT_RE.test(deSplit) || AUTO_HOLD_SOLICIT_RE.test(leet) || AUTO_HOLD_SOLICIT_RE.test(squeezed)
   ) {
@@ -1046,12 +1081,14 @@ function toPublicPost(p, includeComments = false) {
       insight: Number(p.reactions && p.reactions.insight) || 0,
       wow: Number(p.reactions && p.reactions.wow) || 0
     },
-    commentCount: Array.isArray(p.comments) ? p.comments.length : 0,
+    commentCount: Array.isArray(p.comments) ? p.comments.filter((c) => c && c.status !== 'pending').length : 0,
     views: Number(p.views) || 0,
     createdAt: p.createdAt
   };
   if (includeComments) {
-    base.comments = (Array.isArray(p.comments) ? p.comments : []).map((c) => {
+    base.comments = (Array.isArray(p.comments) ? p.comments : [])
+      .filter((c) => c && c.status !== 'pending')
+      .map((c) => {
       const cuLower = c.authorUsername ? String(c.authorUsername).toLowerCase() : '';
       const cu = cuLower ? usersByUsername.get(cuLower) : null;
       return {
@@ -1076,9 +1113,11 @@ function toPublicPost(p, includeComments = false) {
 // ============================================================
 app.set('trust proxy', 1);
 const smallJsonParser = express.json({ limit: '24kb' });
+const avatarJsonParser = express.json({ limit: '250kb' });
 const restoreJsonParser = express.json({ limit: '25mb' });
 app.use((req, res, next) => {
   if (req.path === '/api/admin/restore') return restoreJsonParser(req, res, next);
+  if (req.path === '/api/auth/sync') return avatarJsonParser(req, res, next);
   return smallJsonParser(req, res, next);
 });
 
@@ -1196,6 +1235,17 @@ app.get('/sitemap.xml', (_req, res) => {
     .map((u) => `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${u.lastmod}</lastmod>\n    <priority>${u.priority}</priority>\n  </url>`)
     .join('\n');
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${xml}\n</urlset>`);
+});
+
+app.get('/avatars/:filename', (req, res) => {
+  const fname = String(req.params.filename || '');
+  if (!/^av_[a-z0-9_-]{8,36}\.(webp|jpg)$/i.test(fname)) return res.status(404).end();
+  const fullPath = path.join(AVATARS_DIR, fname);
+  if (!fs.existsSync(fullPath)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.type(fname.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+  return res.sendFile(fullPath);
 });
 
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -1398,6 +1448,7 @@ app.get('/api/posts/:id', (req, res) => {
   if (!post) return res.status(404).json({ error: 'Post not found.' });
   post.views = (Number(post.views) || 0) + 1;
   postsDirty = true;
+  io.emit('post_viewed', { id: post.id, views: post.views });
   return res.json({ ok: true, post: toPublicPost(post, true) });
 });
 
@@ -1416,6 +1467,7 @@ app.post('/api/posts/views', (req, res) => {
     if (p) {
       p.views = (Number(p.views) || 0) + 1;
       updated += 1;
+      io.emit('post_viewed', { id: p.id, views: p.views });
     }
   }
   if (updated > 0) postsDirty = true;
@@ -1550,9 +1602,9 @@ app.post('/api/posts/:id/comments', (req, res) => {
 
   const commenter = getUserByToken(extractBearer(req));
   const body = String((req.body && req.body.body) || '').trim().slice(0, 500);
-  const rawCmtAuthor = String((req.body && req.body.authorTag) || '').trim().slice(0, 28);
-  const authorTag = commenter ? (commenter.displayName || commenter.username) : (rawCmtAuthor || 'নামহীন');
-  if (body.length < 3) return res.status(400).json({ error: 'কমপক্ষে ৩ অক্ষরের পরামর্শ বা কমেন্ট লিখুন।' });
+  // Guests ALWAYS comment/reply as "নামহীন" (cannot spoof custom names like "Admin")
+  const authorTag = commenter ? (commenter.displayName || commenter.username) : 'নামহীন';
+  if (body.length < 2) return res.status(400).json({ error: 'কমপক্ষে ২ অক্ষরের পরামর্শ বা কমেন্ট লিখুন।' });
 
   const err = validateContent(`${body} ${authorTag}`);
   if (err) return res.status(400).json({ error: err });
@@ -1577,6 +1629,7 @@ app.post('/api/posts/:id/comments', (req, res) => {
     }
   }
 
+  const cmtAutoFlagged = needsManualReview(`${body} ${authorTag}`);
   const comment = {
     id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     parentId,
@@ -1586,12 +1639,23 @@ app.post('/api/posts/:id/comments', (req, res) => {
     authorTag,
     authorUsername: commenter ? commenter.username : '',
     isVerifiedAuthor: Boolean(commenter),
+    status: cmtAutoFlagged ? 'pending' : 'approved',
+    autoFlagged: cmtAutoFlagged,
     ipHash,
     ipMask: maskIp(ip),
     createdAt: Date.now()
   };
   post.comments.push(comment);
   savePostsToDisk(false);
+
+  if (cmtAutoFlagged) {
+    return res.status(201).json({
+      ok: true,
+      pending: true,
+      commentCount: post.comments.filter((c) => c && c.status !== 'pending').length
+    });
+  }
+
   const publicComment = {
     id: comment.id,
     parentId: comment.parentId,
@@ -1604,7 +1668,8 @@ app.post('/api/posts/:id/comments', (req, res) => {
     authorAvatar: commenter ? normalizeAvatar(commenter.avatar, commenter.username) : '',
     createdAt: comment.createdAt
   };
-  io.emit('post_commented', { postId: post.id, comment: publicComment, commentCount: post.comments.length });
+  const liveCommentCount = post.comments.filter((c) => c && c.status !== 'pending').length;
+  io.emit('post_commented', { postId: post.id, comment: publicComment, commentCount: liveCommentCount });
 
   const commenterLower = commenter ? commenter.username.toLowerCase() : '';
   const cSnippet = comment.body.slice(0, 52);
@@ -1636,7 +1701,7 @@ app.post('/api/posts/:id/comments', (req, res) => {
   return res.status(201).json({
     ok: true,
     comment: publicComment,
-    commentCount: post.comments.length
+    commentCount: liveCommentCount
   });
 });
 
@@ -1697,8 +1762,14 @@ app.get('/api/admin/stats', (req, res) => {
   let hiddenCount = 0;
   let pendingCount = 0;
   let todayPosts = 0;
+  let pendingCommentsCount = 0;
   for (const p of posts) {
-    totalComments += Array.isArray(p.comments) ? p.comments.length : 0;
+    if (Array.isArray(p.comments)) {
+      totalComments += p.comments.length;
+      for (const c of p.comments) {
+        if (c && c.status === 'pending') pendingCommentsCount += 1;
+      }
+    }
     if (p.status === 'pending' && !p.hidden) pendingCount += 1;
     if ((p.reports || 0) > 0 && !p.hidden) reportedCount += 1;
     if (p.hidden) hiddenCount += 1;
@@ -1743,6 +1814,7 @@ app.get('/api/admin/stats', (req, res) => {
     todayPosts,
     totalComments,
     pendingCount,
+    pendingCommentsCount,
     reportedCount,
     hiddenCount,
     requirePostApproval: appSettings.requirePostApproval,
@@ -1801,6 +1873,63 @@ app.post('/api/admin/posts/:id/approve', (req, res) => {
     io.emit('new_post', toPublicPost(post, false));
   }
   return res.json({ ok: true, status: 'approved' });
+});
+
+app.get('/api/admin/comments', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const out = [];
+  for (const p of posts) {
+    if (!Array.isArray(p.comments)) continue;
+    for (const c of p.comments) {
+      if (c && c.status === 'pending') {
+        out.push({
+          id: c.id,
+          postId: p.id,
+          postSnippet: (p.title || p.body || '').slice(0, 60),
+          body: c.body,
+          authorTag: c.authorTag || 'নামহীন',
+          ipHash: c.ipHash || '',
+          ipMask: c.ipMask || '',
+          createdAt: c.createdAt || 0
+        });
+      }
+    }
+  }
+  out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return res.json({ ok: true, comments: out.slice(0, 100), total: out.length });
+});
+
+app.post('/api/admin/posts/:postId/comments/:commentId/approve', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const post = posts.find((p) => p.id === req.params.postId);
+  if (!post || !Array.isArray(post.comments)) return res.status(404).json({ error: 'Not found' });
+  const c = post.comments.find((x) => x && x.id === req.params.commentId);
+  if (!c) return res.status(404).json({ error: 'Comment not found' });
+  c.status = 'approved';
+  c.autoFlagged = false;
+  savePostsToDisk(false);
+  const cuLower = c.authorUsername ? String(c.authorUsername).toLowerCase() : '';
+  const cu = cuLower ? usersByUsername.get(cuLower) : null;
+  const pubCmt = {
+    id: c.id, parentId: c.parentId || null, repliedToCommentId: c.repliedToCommentId || null,
+    replyTo: c.replyTo || '', body: c.body, authorTag: c.authorTag || 'নামহীন',
+    isVerifiedAuthor: Boolean(cu), authorUsername: cu ? cu.username : '',
+    authorAvatar: cu ? normalizeAvatar(cu.avatar, cu.username) : '', createdAt: c.createdAt
+  };
+  const liveCount = post.comments.filter((x) => x && x.status !== 'pending').length;
+  io.emit('post_commented', { postId: post.id, comment: pubCmt, commentCount: liveCount });
+  return res.json({ ok: true });
+});
+
+app.delete('/api/admin/posts/:postId/comments/:commentId', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const post = posts.find((p) => p.id === req.params.postId);
+  if (!post || !Array.isArray(post.comments)) return res.status(404).json({ error: 'Not found' });
+  const idx = post.comments.findIndex((x) => x && x.id === req.params.commentId);
+  if (idx === -1) return res.status(404).json({ error: 'Comment not found' });
+  post.comments.splice(idx, 1);
+  savePostsToDisk(false);
+  return res.json({ ok: true });
 });
 
 app.get('/api/admin/users', (req, res) => {
@@ -2123,8 +2252,20 @@ app.post('/api/auth/sync', (req, res) => {
       }
     }
   }
-  if (req.body && (req.body.avatar === 'boy' || req.body.avatar === 'girl')) {
+  if (req.body && typeof req.body.avatarData === 'string' && req.body.avatarData) {
+    const savedAv = saveUserAvatar(req.body.avatarData);
+    if (savedAv.error) return res.status(400).json({ error: savedAv.error });
+    deleteUserAvatarFile(user.avatar);
+    user.avatar = savedAv.url;
+  } else if (req.body && (req.body.avatar === 'boy' || req.body.avatar === 'girl')) {
+    deleteUserAvatarFile(user.avatar);
     user.avatar = req.body.avatar;
+  }
+  const activeSid = onlineByUser.get(user.username.toLowerCase());
+  if (activeSid && chatUsers.has(activeSid)) {
+    const cst = chatUsers.get(activeSid);
+    cst.displayName = user.displayName || user.username;
+    cst.avatar = normalizeAvatar(user.avatar, user.username);
   }
   if (req.body && Array.isArray(req.body.friends)) {
     user.friends = sanitizeFriends(req.body.friends, user.username.toLowerCase());
@@ -2775,6 +2916,7 @@ function getSocketIp(socket) {
 
 io.on('connection', (socket) => {
   recordVisit(hashIp(getSocketIp(socket)));
+  socket.emit('app_version', { v: APP_VERSION });
   broadcastChatStats();
 
   function getOrCreateChatState() {

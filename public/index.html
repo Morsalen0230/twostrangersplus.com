@@ -99,7 +99,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=44" />
+  <link rel="stylesheet" href="/styles.css?v=45" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -564,11 +564,17 @@
         <form id="editProfileForm" class="settings-card" autocomplete="off">
           <h3 data-i18n="editProfileTitle">প্রোফাইল তথ্য</h3>
           <div class="field-group">
-            <label class="field-label">প্রোফাইল আইকন</label>
+            <label class="field-label">প্রোফাইল ছবি / আইকন</label>
             <div class="avatar-row" id="profileAvatarPicker">
               <button type="button" class="av-pick active" data-av="boy"><svg viewBox="0 0 40 40"><use href="#ico-avatar-boy"></use></svg><span>Boy</span></button>
               <button type="button" class="av-pick" data-av="girl"><svg viewBox="0 0 40 40"><use href="#ico-avatar-girl"></use></svg><span>Girl</span></button>
+              <button type="button" class="av-pick av-upload-btn" id="uploadAvatarBtn">
+                <span class="av-upload-thumb" id="uploadAvatarThumb">📷</span>
+                <span id="uploadAvatarLbl">ছবি দিন</span>
+              </button>
+              <input type="file" id="profileAvatarFile" accept="image/*" class="hidden" />
             </div>
+            <div id="avatarUploadMeta" class="safety-note hidden" style="color:var(--accent-text);font-weight:600;"></div>
           </div>
           <div class="field-group">
             <label class="field-label" for="editDisplayName">ডিসপ্লে নাম</label>
@@ -780,9 +786,8 @@
               <span id="replyIndicatorText">রিপ্লাই দিচ্ছেন: নামহীন</span>
               <button type="button" id="cancelReplyBtn" class="reply-cancel-btn" aria-label="Cancel reply">&times;</button>
             </div>
-            <textarea id="commentBodyInput" class="textarea-input" rows="2" maxlength="500" minlength="3" required placeholder="নাম গোপন রেখে সুন্দর একটি পরামর্শ লিখুন..."></textarea>
-            <div class="comment-form-row">
-              <input type="text" id="commentAuthorInput" class="text-input sm" maxlength="28" placeholder="পরিচয় (ঐচ্ছিক)" />
+            <textarea id="commentBodyInput" class="textarea-input" rows="2" maxlength="500" minlength="2" required placeholder="নাম গোপন রেখে সুন্দর একটি পরামর্শ লিখুন..."></textarea>
+            <div class="comment-form-row" style="justify-content:flex-end;">
               <button type="submit" id="submitCommentBtn" class="btn-primary sm" data-i18n="sendAdviceBtn">পরামর্শ দিন</button>
             </div>
             <p id="commentErrorMsg" class="error-msg hidden"></p>
@@ -977,6 +982,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=44"></script>
+  <script defer src="/app.js?v=45"></script>
 </body>
 </html>

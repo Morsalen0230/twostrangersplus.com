@@ -158,6 +158,7 @@
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <button type="button" class="adm-btn" data-filter="pending" id="tabPendingBtn">Pending (0)</button>
+        <button type="button" class="adm-btn" data-filter="comments" id="tabCommentsBtn">Pending Comments (0)</button>
         <button type="button" class="adm-btn accent" data-filter="all" id="tabAllBtn">All Posts</button>
         <button type="button" class="adm-btn" data-filter="reported">Reported</button>
         <button type="button" class="adm-btn" data-filter="pinned">Pinned</button>
@@ -210,6 +211,7 @@
         $('tabUsersBtn').textContent = `Users (${st.registeredUsers || 0})`;
         $('stPending').textContent = st.pendingCount || 0;
         $('tabPendingBtn').textContent = `Pending (${st.pendingCount || 0})`;
+        if ($('tabCommentsBtn')) $('tabCommentsBtn').textContent = `Pending Comments (${st.pendingCommentsCount || 0})`;
         $('stPosts').textContent = st.totalPosts;
         $('stToday').textContent = st.todayPosts;
         $('stComments').textContent = st.totalComments;
@@ -296,6 +298,50 @@
           const moreWrap = $('admLoadMoreWrap');
           const moreBtn = $('admLoadMoreBtn');
           if (reset) list.innerHTML = '';
+
+          if (filter === 'comments') {
+            if (moreWrap) moreWrap.classList.add('hidden');
+            const cData = await api('/api/admin/comments');
+            const cmts = cData.comments || [];
+            if (!cmts.length) {
+              list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">No pending comments right now.</div>';
+              return;
+            }
+            cmts.forEach((c) => {
+              const row = document.createElement('div');
+              row.className = 'adm-row is-pending';
+              row.innerHTML = `
+                <div class="adm-row-top">
+                  <span>
+                    <span class="adm-badge pending">Pending Comment</span>
+                    <strong>${esc(c.authorTag)}</strong> · Post #${esc(c.postId)} (${esc(c.postSnippet)})
+                  </span>
+                  <span>${esc(c.ipMask || '')}</span>
+                </div>
+                <div class="adm-row-body">${esc(c.body)}</div>
+                <div class="adm-row-btns">
+                  <button type="button" class="adm-btn approve" data-act="approve-cmt">Approve Comment</button>
+                  ${c.ipHash ? '<button type="button" class="adm-btn danger" data-act="ban-cmt">Ban IP (24h)</button>' : ''}
+                  <button type="button" class="adm-btn danger" data-act="del-cmt">Delete Comment</button>
+                </div>`;
+              row.querySelector('[data-act="approve-cmt"]').onclick = async () => {
+                await api(`/api/admin/posts/${encodeURIComponent(c.postId)}/comments/${encodeURIComponent(c.id)}/approve`, { method: 'POST' });
+                loadAll(true);
+              };
+              row.querySelector('[data-act="del-cmt"]').onclick = async () => {
+                await api(`/api/admin/posts/${encodeURIComponent(c.postId)}/comments/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+                loadAll(true);
+              };
+              const bBtn = row.querySelector('[data-act="ban-cmt"]');
+              if (bBtn) bBtn.onclick = async () => {
+                await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: c.ipHash, ipMask: c.ipMask, hours: 24 }) });
+                await api(`/api/admin/posts/${encodeURIComponent(c.postId)}/comments/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+                loadAll(true);
+              };
+              list.appendChild(row);
+            });
+            return;
+          }
 
           if (filter === 'users') {
             if (moreWrap) moreWrap.classList.add('hidden');

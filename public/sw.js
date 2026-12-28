@@ -1,8 +1,8 @@
-const CACHE_NAME = 'twostrangersplus-shell-v44';
+const CACHE_NAME = 'twostrangersplus-shell-v45';
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=44',
-  '/app.js?v=44',
+  '/styles.css?v=45',
+  '/app.js?v=45',
   '/favicon.svg',
   '/bn-digits.woff2',
   '/icon-192.png',
@@ -45,17 +45,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Instant Stale-While-Revalidate for Homepage App Shell ('/')
+  // Network-first for Homepage App Shell ('/') so users ALWAYS get fresh updates immediately (offline fallback to cache)
   if (url.pathname === '/' && !url.search) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
-        cache.match('/').then((cached) => {
-          const networkFetch = fetch(req).then((res) => {
-            if (res && res.ok) cache.put('/', res.clone());
-            return res;
-          }).catch(() => cached);
-          return cached || networkFetch;
-        })
+        fetch(req).then((res) => {
+          if (res && res.ok) cache.put('/', res.clone());
+          return res;
+        }).catch(() => cache.match('/'))
       )
     );
     return;
