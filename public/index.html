@@ -99,7 +99,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=43" />
+  <link rel="stylesheet" href="/styles.css?v=44" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -378,7 +378,7 @@
       </div>
       <div class="rail-box">
         <div class="rail-title" data-i18n="brandTitle">Two Strangers+</div>
-        <p class="rail-text" data-i18n="railDesc">লগইন ছাড়াই নিজের নামে বা নাম গোপন রেখে মনের কথা লিখুন ও পরামর্শ নিন। প্রতিটি পোস্ট অ্যাডমিন রিভিউয়ের পর প্রকাশিত হয়।</p>
+        <p class="rail-text" data-i18n="railDesc">লগইন ছাড়াই নিজের নামে বা নাম গোপন রেখে মনের কথা লিখুন ও পরামর্শ নিন।</p>
         <div class="rail-links">
           <a href="/about">About</a> ·
           <a href="/guidelines">Guidelines</a> ·
@@ -741,8 +741,7 @@
           <span id="postAuthorHint" class="safety-note hidden">লগইন করা থাকায় আপনার একাউন্টের নাম অটো যুক্ত হবে (পরিবর্তন করা যাবে না)।</span>
         </div>
         <p id="writeErrorMsg" class="error-msg hidden"></p>
-        <div class="modal-foot">
-          <span class="safety-note" data-i18n="safetyNote">পোস্টটি অ্যাডমিন অ্যাপ্রুভালের পর ওয়ালে দেখাবে</span>
+        <div class="modal-foot" style="justify-content:flex-end;">
           <button type="submit" id="submitPostBtn" class="btn-primary" data-i18n="publishBtn">পোস্ট করুন</button>
         </div>
       </form>
@@ -978,6 +977,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=43"></script>
+  <script defer src="/app.js?v=44"></script>
 </body>
 </html>
