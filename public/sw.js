@@ -1,8 +1,8 @@
-const CACHE_NAME = 'twostrangersplus-shell-v45';
+const CACHE_NAME = 'twostrangersplus-shell-v46';
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=45',
-  '/app.js?v=45',
+  '/styles.css?v=46',
+  '/app.js?v=46',
   '/favicon.svg',
   '/bn-digits.woff2',
   '/icon-192.png',
@@ -49,7 +49,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/' && !url.search) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
-        fetch(req).then((res) => {
+        fetch(new Request(req.url, { cache: 'no-store' })).then((res) => {
           if (res && res.ok) cache.put('/', res.clone());
           return res;
         }).catch(() => cache.match('/'))

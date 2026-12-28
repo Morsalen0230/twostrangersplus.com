@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '45';
+const APP_VERSION = '46';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -1071,6 +1071,7 @@ function toPublicPost(p, includeComments = false) {
     title: p.title || '',
     body: p.body,
     authorTag: p.authorTag || 'নামহীন',
+    isAdminPost: Boolean(p.isAdminPost),
     isVerifiedAuthor: Boolean(ownerUser),
     authorUsername: ownerUser ? ownerUser.username : '',
     authorAvatar: ownerUser ? normalizeAvatar(ownerUser.avatar, ownerUser.username) : '',
@@ -1160,7 +1161,7 @@ function sendFastHtml(req, res, customHtml, cacheHeader) {
 }
 
 app.get('/', (req, res) => {
-  return sendFastHtml(req, res, null, 'public, max-age=60, s-maxage=7200, stale-while-revalidate=86400');
+  return sendFastHtml(req, res, null, 'no-cache, no-store, must-revalidate');
 });
 
 function isPostIndexable(p) {
@@ -1986,6 +1987,43 @@ app.post('/api/admin/settings/announcement', (req, res) => {
   saveSettingsToDisk(false);
   io.emit('site_announcement', appSettings.announcement);
   return res.json({ ok: true, announcement: appSettings.announcement });
+});
+
+app.post('/api/admin/official-post', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const title = String((req.body && req.body.title) || '').trim().slice(0, 80);
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 1200);
+  const pinned = Boolean(req.body && req.body.pinned);
+  if (body.length < 5) return res.status(400).json({ error: 'কমপক্ষে ৫ অক্ষরের পোস্ট লিখুন।' });
+  const id = `mkadm${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
+  const newPost = {
+    id,
+    category: '',
+    theme: 'none',
+    title,
+    body,
+    authorTag: 'Two Strangers+ Admin',
+    ownerUsername: '',
+    isAdminPost: true,
+    isVerifiedAuthor: false,
+    status: 'approved',
+    autoFlagged: false,
+    pinned,
+    reactions: { heart: 0, hug: 0, insight: 0, wow: 0 },
+    comments: [],
+    views: 1,
+    reports: 0,
+    hidden: false,
+    ipHash: '',
+    ipMask: 'admin',
+    createdAt: Date.now()
+  };
+  posts.unshift(newPost);
+  if (posts.length > MAX_POSTS) posts.length = MAX_POSTS;
+  savePostsToDisk(false);
+  const pubPost = toPublicPost(newPost, false);
+  io.emit('new_post', pubPost);
+  return res.status(201).json({ ok: true, post: pubPost });
 });
 
 app.get('/api/admin/backup', (req, res) => {

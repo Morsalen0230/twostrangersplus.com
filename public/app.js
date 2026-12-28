@@ -13,13 +13,15 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '45';
+  const CLIENT_APP_VERSION = '46';
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
-    if (chatState === 'connected' || chatState === 'dm') return false;
-    if (el.writeModal && !el.writeModal.classList.contains('hidden')) return false;
-    const ae = document.activeElement;
-    if (ae && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ae.type !== 'button' && ae.type !== 'submit'))) return false;
+    try {
+      if (typeof chatState !== 'undefined' && (chatState === 'connected' || chatState === 'dm')) return false;
+      if (typeof el !== 'undefined' && el && el.writeModal && !el.writeModal.classList.contains('hidden')) return false;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ae.type !== 'button' && ae.type !== 'submit'))) return false;
+    } catch {}
     return true;
   }
   function scheduleSafeAutoReload(tag) {
@@ -37,7 +39,15 @@
       pendingVersionReload = false;
       location.reload();
     }
-  }, 5000);
+  }, 4000);
+  // Also check for SW update whenever user returns to the app tab on mobile/desktop
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration().then((reg) => {
+        if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+      }).catch(() => {});
+    }
+  });
 
   const I18N = {
     bn: {
@@ -879,17 +889,21 @@
     const rawTheme = String(post.theme || 'none').toLowerCase();
     const isHex = /^#[0-9a-f]{6}$/i.test(rawTheme);
     const isFbColor = FB_COLOR_THEMES.has(rawTheme) || isHex;
-    card.className = 'post-card';
+    card.className = `post-card${post.isAdminPost ? ' is-admin-post' : ''}`;
     card.dataset.postId = post.id;
     const top = document.createElement('div');
     top.className = 'card-top';
 
     const authorLine = document.createElement('div');
-    const isMemberPost = Boolean(post.isVerifiedAuthor && post.authorUsername);
+    const isAdminPost = Boolean(post.isAdminPost);
+    const isMemberPost = !isAdminPost && Boolean(post.isVerifiedAuthor && post.authorUsername);
     authorLine.className = `card-author-line${isMemberPost ? ' is-clickable' : ''}`;
     const rawAuthorName = post.authorTag || 'নামহীন';
     const initBadge = document.createElement('span');
-    if (isMemberPost) {
+    if (isAdminPost) {
+      initBadge.className = 'author-init is-admin-av';
+      initBadge.innerHTML = '<img src="/favicon.svg" alt="Admin" style="width:22px;height:22px;display:block;" />';
+    } else if (isMemberPost) {
       initBadge.className = 'author-init is-member-av';
       initBadge.innerHTML = avatarSvg(post.authorAvatar || 'boy');
     } else {
@@ -901,7 +915,12 @@
     const author = document.createElement('span');
     author.className = 'card-author';
     author.textContent = rawAuthorName;
-    if (isMemberPost) {
+    if (isAdminPost) {
+      const admPill = document.createElement('span');
+      admPill.className = 'admin-official-pill';
+      admPill.textContent = '★ ADMIN';
+      author.appendChild(admPill);
+    } else if (isMemberPost) {
       const vdot = document.createElement('span');
       vdot.className = 'member-vdot';
       vdot.title = lang === 'bn' ? 'প্রোফাইল দেখুন ও বন্ধু করুন' : 'View profile & add friend';

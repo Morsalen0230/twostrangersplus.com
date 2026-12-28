@@ -132,8 +132,8 @@
       <div class="adm-toggle-bar" style="flex-direction:column;align-items:stretch;gap:8px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div>
-            <strong style="color:var(--heading);font-size:0.9rem;">📢 Admin Notice / Site Announcement</strong>
-            <div style="font-size:0.76rem;color:var(--muted);">এখানে যা লিখবেন তা সাথে সাথে সবার ওয়ালের একদম ওপরে দেখাবে (রিলোড ছাড়াই লাইভ)।</div>
+            <strong style="color:var(--heading);font-size:0.9rem;">📢 Admin Notice / Site Announcement (Sticky)</strong>
+            <div style="font-size:0.76rem;color:var(--muted);">এখানে যা লিখবেন তা সাথে সাথে সবার ওয়ালের ওপরে স্টিকি হয়ে ভাসবে (স্ক্রল করলেও সরে যাবে না)।</div>
           </div>
           <div style="display:flex;gap:6px;">
             <button type="button" id="publishNoticeBtn" class="adm-btn approve">Publish Notice</button>
@@ -142,6 +142,24 @@
         </div>
         <textarea id="adminNoticeInput" class="textarea-input" rows="2" maxlength="400" placeholder="যেমন: সবাই ভালো ভালো পোস্ট করুন, খারাপ বা অশ্লীল কিছু পোস্ট করবেন না।" style="font-size:0.84rem;"></textarea>
         <div id="adminNoticeMsg" style="font-size:0.76rem;color:#34d399;" class="hidden"></div>
+      </div>
+
+      <div class="adm-toggle-bar" style="flex-direction:column;align-items:stretch;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong style="color:var(--heading);font-size:0.9rem;">👑 Publish Official Admin Post (Unique Card)</strong>
+            <div style="font-size:0.76rem;color:var(--muted);">এখান থেকে পোস্ট করলে ওয়ালে বিশেষ <strong>OFFICIAL ADMIN</strong> ব্যাজ ও ইউনিক ডিজাইনে দেখাবে (কেউ নকল করতে পারবে না)।</div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:0.8rem;color:var(--heading);cursor:pointer;">
+              <input type="checkbox" id="adminPostPinCheck" checked /> Pin Top
+            </label>
+            <button type="button" id="publishAdminPostBtn" class="adm-btn approve">Post as Admin</button>
+          </div>
+        </div>
+        <input type="text" id="adminPostTitleInput" class="text-input sm" maxlength="80" placeholder="শিরোনাম (ঐচ্ছিক, যেমন: নতুন আপডেট ও ঘোষণা)" />
+        <textarea id="adminPostBodyInput" class="textarea-input" rows="2" maxlength="1200" placeholder="অফিশিয়াল অ্যাডমিন পোস্টের লেখা লিখুন..." style="font-size:0.84rem;"></textarea>
+        <div id="adminPostMsg" style="font-size:0.76rem;color:#34d399;" class="hidden"></div>
       </div>
 
       <div class="adm-toggle-bar" style="flex-direction:column;align-items:stretch;gap:8px;">
@@ -489,6 +507,35 @@
             msg.textContent = '✓ নোটিশ সবার স্ক্রিন থেকে সরিয়ে দেওয়া হয়েছে।';
             msg.classList.remove('hidden');
             setTimeout(() => msg.classList.add('hidden'), 2600);
+          }
+        } finally { btn.disabled = false; }
+      });
+      $('publishAdminPostBtn').addEventListener('click', async () => {
+        const body = $('adminPostBodyInput').value.trim();
+        const title = $('adminPostTitleInput').value.trim();
+        const pinned = Boolean($('adminPostPinCheck') && $('adminPostPinCheck').checked);
+        const msg = $('adminPostMsg');
+        if (body.length < 5) {
+          msg.style.color = '#f87171';
+          msg.textContent = 'কমপক্ষে ৫ অক্ষরের পোস্ট লিখুন।';
+          msg.classList.remove('hidden');
+          return;
+        }
+        const btn = $('publishAdminPostBtn');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/official-post', {
+            method: 'POST',
+            body: JSON.stringify({ title, body, pinned })
+          });
+          if (res && res.ok) {
+            $('adminPostTitleInput').value = '';
+            $('adminPostBodyInput').value = '';
+            msg.style.color = '#34d399';
+            msg.textContent = '✓ অফিশিয়াল অ্যাডমিন পোস্ট ওয়ালে লাইভ হয়ে গেছে!';
+            msg.classList.remove('hidden');
+            setTimeout(() => msg.classList.add('hidden'), 2800);
+            loadAll(true);
           }
         } finally { btn.disabled = false; }
       });
