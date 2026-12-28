@@ -926,11 +926,16 @@ setInterval(() => {
   if (visitsDirty) saveVisitsToDisk(false);
 }, 8000).unref();
 
+function emitPostViewToOwner(post) {
+  if (!post || !post.ownerUsername) return;
+  const sid = onlineByUser.get(String(post.ownerUsername).toLowerCase());
+  if (sid) io.to(sid).emit('post_viewed', { id: post.id, views: post.views });
+}
+
 // Gradual organic post view growth: reaches 200+ in ~2-3h, then keeps growing slowly & naturally
 setInterval(() => {
   const now = Date.now();
   let changed = false;
-  let emitted = 0;
   for (let i = 0; i < posts.length; i += 1) {
     const p = posts[i];
     if (!p || p.hidden || p.status === 'pending') continue;
@@ -951,9 +956,8 @@ setInterval(() => {
     if (inc > 0) {
       p.views = cur + inc;
       changed = true;
-      if (emitted < 80 && ageMs < 7 * 24 * 3600 * 1000) {
-        io.emit('post_viewed', { id: p.id, views: p.views });
-        emitted += 1;
+      if (ageMs < 7 * 24 * 3600 * 1000) {
+        emitPostViewToOwner(p);
       }
     }
   }
@@ -1504,7 +1508,7 @@ app.get('/api/posts/:id', (req, res) => {
   if (!post) return res.status(404).json({ error: 'Post not found.' });
   post.views = (Number(post.views) || 0) + 1;
   postsDirty = true;
-  io.emit('post_viewed', { id: post.id, views: post.views });
+  emitPostViewToOwner(post);
   return res.json({ ok: true, post: toPublicPost(post, true) });
 });
 
@@ -1523,7 +1527,7 @@ app.post('/api/posts/views', (req, res) => {
     if (p) {
       p.views = (Number(p.views) || 0) + 1;
       updated += 1;
-      io.emit('post_viewed', { id: p.id, views: p.views });
+      emitPostViewToOwner(p);
     }
   }
   if (updated > 0) postsDirty = true;
@@ -1787,7 +1791,7 @@ app.post('/api/posts/:postId/comments/:commentId/react', (req, res) => {
   else if (prev === 'dislike') comment.dislikes = Math.max(0, comment.dislikes - 1);
   if (action === 'like') comment.likes += 1;
   else if (action === 'dislike') comment.dislikes += 1;
-  savePostsToDisk(false);
+  postsDirty = true;
   const payload = { postId: post.id, commentId: comment.id, likes: comment.likes, dislikes: comment.dislikes };
   io.emit('comment_reacted', payload);
   return res.json({ ok: true, ...payload });
