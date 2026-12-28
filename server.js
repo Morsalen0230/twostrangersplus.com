@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '52';
+const APP_VERSION = '54';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -197,7 +197,8 @@ let appSettings = {
   requirePostApproval: true,
   seedVersion: 0,
   customBlockedWords: [],
-  announcement: { id: '', text: '', updatedAt: 0 }
+  announcement: { id: '', text: '', updatedAt: 0 },
+  ipCooldownMinutes: {}
 };
 try {
   if (fs.existsSync(SETTINGS_FILE)) {
@@ -220,6 +221,14 @@ try {
         text: saved.announcement.text.trim().slice(0, 400),
         updatedAt: Number(saved.announcement.updatedAt) || 0
       };
+    }
+    if (saved && saved.ipCooldownMinutes && typeof saved.ipCooldownMinutes === 'object') {
+      const cleanMap = {};
+      for (const [k, v] of Object.entries(saved.ipCooldownMinutes)) {
+        const mins = Math.round(Number(v) || 0);
+        if (k && mins >= 2 && mins <= 1440) cleanMap[String(k)] = mins;
+      }
+      appSettings.ipCooldownMinutes = cleanMap;
     }
   }
 } catch {}
@@ -1582,12 +1591,15 @@ app.post('/api/posts', (req, res) => {
     return res.status(403).json({ error: 'আপনার আইপি সাময়িকভাবে সীমিত করা হয়েছে (Temporarily restricted).' });
   }
   const nowCheck = Date.now();
+  const customCooldownMin = Number((appSettings.ipCooldownMinutes && appSettings.ipCooldownMinutes[ipHash]) || 0);
   const slowUntil = postSlowModeUntilByIp.get(ipHash) || 0;
   if (slowUntil && nowCheck >= slowUntil) {
     postSlowModeUntilByIp.delete(ipHash);
   }
   const isSlowMode = slowUntil > nowCheck;
-  const requiredGapMs = isSlowMode ? POST_SLOW_COOLDOWN_MS : POST_COOLDOWN_MS;
+  const requiredGapMs = customCooldownMin >= 2
+    ? customCooldownMin * 60 * 1000
+    : (isSlowMode ? POST_SLOW_COOLDOWN_MS : POST_COOLDOWN_MS);
 
   const authUser = getUserByToken(extractBearer(req));
   const cooldownKey = authUser ? `u:${authUser.username.toLowerCase()}` : `ip:${ipHash}`;
@@ -1597,9 +1609,11 @@ app.post('/api/posts', (req, res) => {
     const secLeft = Math.max(1, Math.ceil((requiredGapMs - elapsed) / 1000));
     const waitTxt = formatWaitBn(secLeft);
     return res.status(429).json({
-      error: isSlowMode
-        ? `একটানা অনেক পোস্ট করেছেন—পরবর্তী পোস্ট করতে আরও ${waitTxt} অপেক্ষা করুন (প্রতি ৪ মিনিটে ১টি পোস্ট)।`
-        : `আরেকটি পোস্ট করতে অনুগ্রহ করে ${waitTxt} অপেক্ষা করুন (প্রতি ১ মিনিটে ১টি পোস্ট)।`
+      error: customCooldownMin >= 2
+        ? `পরবর্তী পোস্ট করতে আরও ${waitTxt} অপেক্ষা করুন (প্রতি ${customCooldownMin} মিনিটে ১টি পোস্ট)।`
+        : (isSlowMode
+          ? `একটানা অনেক পোস্ট করেছেন—পরবর্তী পোস্ট করতে আরও ${waitTxt} অপেক্ষা করুন (প্রতি ৪ মিনিটে ১টি পোস্ট)।`
+          : `আরেকটি পোস্ট করতে অনুগ্রহ করে ${waitTxt} অপেক্ষা করুন (প্রতি ১ মিনিটে ১টি পোস্ট)।`)
     });
   }
   if (!checkRateLimit(`post:${ipHash}`, 10, 15 * 60 * 1000)) {
@@ -2313,6 +2327,80 @@ app.post('/api/admin/unban', (req, res) => {
 app.get('/api/admin/bans', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   return res.json({ ok: true, bans: Array.from(bannedIps.values()) });
+});
+
+app.get('/api/admin/multi-post-ips', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const now = Date.now();
+  const byIp = new Map();
+  for (const p of posts) {
+    if (!p || !p.ipHash || p.isAdminPost) continue;
+    let rec = byIp.get(p.ipHash);
+    if (!rec) {
+      rec = {
+        ipHash: p.ipHash,
+        ipMask: p.ipMask || p.ipHash,
+        totalPosts: 0,
+        last3hPosts: 0,
+        last10mPosts: 0,
+        latestPostAt: 0,
+        authors: new Set(),
+        samplePosts: []
+      };
+      byIp.set(p.ipHash, rec);
+    }
+    rec.totalPosts += 1;
+    const ts = Number(p.createdAt) || 0;
+    if (ts > rec.latestPostAt) rec.latestPostAt = ts;
+    if (now - ts <= 3 * 3600 * 1000) rec.last3hPosts += 1;
+    if (now - ts <= 10 * 60 * 1000) rec.last10mPosts += 1;
+    if (p.authorTag) rec.authors.add(String(p.authorTag).slice(0, 28));
+    if (rec.samplePosts.length < 3) {
+      rec.samplePosts.push({
+        id: p.id,
+        body: String(p.body || '').slice(0, 90),
+        createdAt: ts
+      });
+    }
+  }
+  const items = [];
+  for (const rec of byIp.values()) {
+    const customMin = Number((appSettings.ipCooldownMinutes && appSettings.ipCooldownMinutes[rec.ipHash]) || 0);
+    if (rec.last3hPosts >= 6 || customMin >= 2) {
+      items.push({
+        ipHash: rec.ipHash,
+        ipMask: rec.ipMask,
+        totalPosts: rec.totalPosts,
+        last3hPosts: rec.last3hPosts,
+        last10mPosts: rec.last10mPosts,
+        latestPostAt: rec.latestPostAt,
+        authors: Array.from(rec.authors).slice(0, 5),
+        samplePosts: rec.samplePosts,
+        cooldownMinutes: customMin,
+        isBanned: isIpBanned(rec.ipHash)
+      });
+    }
+  }
+  items.sort((a, b) => (b.last3hPosts - a.last3hPosts) || (b.totalPosts - a.totalPosts) || (b.latestPostAt - a.latestPostAt));
+  return res.json({ ok: true, items: items.slice(0, 120) });
+});
+
+app.post('/api/admin/ip-cooldown', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const ipHash = String((req.body && req.body.ipHash) || '').trim();
+  const minutes = Math.round(Number((req.body && req.body.minutes) || 0));
+  if (!ipHash) return res.status(400).json({ error: 'ipHash required' });
+  if (!appSettings.ipCooldownMinutes || typeof appSettings.ipCooldownMinutes !== 'object') {
+    appSettings.ipCooldownMinutes = {};
+  }
+  if (minutes <= 1) {
+    delete appSettings.ipCooldownMinutes[ipHash];
+    postSlowModeUntilByIp.delete(ipHash);
+  } else {
+    appSettings.ipCooldownMinutes[ipHash] = Math.min(1440, minutes);
+  }
+  saveSettingsToDisk(false);
+  return res.json({ ok: true, ipHash, minutes: appSettings.ipCooldownMinutes[ipHash] || 1 });
 });
 
 app.post('/api/admin/pin', (req, res) => {

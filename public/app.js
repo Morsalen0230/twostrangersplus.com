@@ -13,7 +13,7 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '52';
+  const CLIENT_APP_VERSION = '54';
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
@@ -98,8 +98,8 @@
       downloadPng: 'ছবি ডাউনলোড (PNG)',
       nativeShare: 'সরাসরি শেয়ার',
       reactHeart: 'পাশে আছি',
-      reactHug: 'বুঝি',
-      reactInsight: 'ভালো লাগলো',
+      reactHug: 'রাগ',
+      reactInsight: 'হাহা',
       reactWow: 'অবাক',
       commentsLabel: 'পরামর্শ',
       pinned: 'পিন করা',
@@ -191,8 +191,8 @@
       downloadPng: 'Download (PNG)',
       nativeShare: 'Share Directly',
       reactHeart: 'Support',
-      reactHug: 'Relate',
-      reactInsight: 'Thoughtful',
+      reactHug: 'Angry',
+      reactInsight: 'Haha',
       reactWow: 'Whoa',
       commentsLabel: 'Advice',
       pinned: 'Pinned',
@@ -917,23 +917,26 @@
     authorStack.className = 'card-author-stack';
     const author = document.createElement('span');
     author.className = 'card-author';
-    author.textContent = rawAuthorName;
     if (isAdminPost) {
       const admPill = document.createElement('span');
       admPill.className = 'admin-official-pill';
+      admPill.style.marginLeft = '0';
       admPill.textContent = '★ ADMIN';
       author.appendChild(admPill);
-    } else if (isMemberPost) {
-      const vdot = document.createElement('span');
-      vdot.className = 'member-vdot';
-      vdot.title = lang === 'bn' ? 'প্রোফাইল দেখুন ও বন্ধু করুন' : 'View profile & add friend';
-      vdot.textContent = '✓';
-      author.appendChild(vdot);
-      authorLine.title = lang === 'bn' ? 'প্রোফাইল দেখুন' : 'View profile';
-      authorLine.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        openPublicProfile(post.authorUsername);
-      });
+    } else {
+      author.textContent = rawAuthorName;
+      if (isMemberPost) {
+        const vdot = document.createElement('span');
+        vdot.className = 'member-vdot';
+        vdot.title = lang === 'bn' ? 'প্রোফাইল দেখুন ও বন্ধু করুন' : 'View profile & add friend';
+        vdot.textContent = '✓';
+        author.appendChild(vdot);
+        authorLine.title = lang === 'bn' ? 'প্রোফাইল দেখুন' : 'View profile';
+        authorLine.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openPublicProfile(post.authorUsername);
+        });
+      }
     }
     const time = document.createElement('span');
     time.className = 'card-time';

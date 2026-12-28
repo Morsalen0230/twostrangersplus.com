@@ -731,12 +731,12 @@ a:hover { text-decoration: underline; }
 }
 .react-btn:hover { color: var(--heading); border-color: var(--border-strong); }
 .react-btn strong { font-weight: 600; color: var(--heading); }
-.react-btn .btn-ico { width: 14px; height: 14px; }
+.react-btn .btn-ico { width: 18px; height: 18px; }
 
-.react-btn.react-heart.reacted   { background: rgba(225, 29, 72, 0.1);  border-color: rgba(225, 29, 72, 0.28);  color: #e11d48; }
-.react-btn.react-hug.reacted     { background: rgba(217, 119, 6, 0.12); border-color: rgba(217, 119, 6, 0.28);  color: #b45309; }
-.react-btn.react-insight.reacted { background: rgba(99, 102, 241, 0.11);border-color: rgba(99, 102, 241, 0.28); color: #4f46e5; }
-.react-btn.react-wow.reacted     { background: rgba(2, 132, 199, 0.11); border-color: rgba(2, 132, 199, 0.28);  color: #0369a1; }
+.react-btn.react-heart.reacted   { background: rgba(225, 29, 72, 0.1);   border-color: rgba(225, 29, 72, 0.30);  color: #e11d48; }
+.react-btn.react-hug.reacted     { background: rgba(234, 88, 12, 0.13);  border-color: rgba(234, 88, 12, 0.34);  color: #dc2626; }
+.react-btn.react-insight.reacted { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.36); color: #b45309; }
+.react-btn.react-wow.reacted     { background: rgba(2, 132, 199, 0.11);  border-color: rgba(2, 132, 199, 0.28);  color: #0369a1; }
 .react-btn.reacted strong { color: inherit; }
 .react-btn.react-pop .btn-ico { animation: reactPop 0.3s cubic-bezier(0.22, 1.5, 0.36, 1); }
 @keyframes reactPop {
@@ -745,8 +745,8 @@ a:hover { text-decoration: underline; }
   100% { transform: scale(1); }
 }
 [data-theme="dark"] .react-btn.react-heart.reacted   { color: #fb7185; }
-[data-theme="dark"] .react-btn.react-hug.reacted     { color: #fbbf24; }
-[data-theme="dark"] .react-btn.react-insight.reacted { color: #a5b4fc; }
+[data-theme="dark"] .react-btn.react-hug.reacted     { color: #f87171; }
+[data-theme="dark"] .react-btn.react-insight.reacted { color: #fbbf24; }
 [data-theme="dark"] .react-btn.react-wow.reacted     { color: #38bdf8; }
 
 .card-foot {

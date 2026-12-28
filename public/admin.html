@@ -182,6 +182,7 @@
         <button type="button" class="adm-btn" data-filter="pinned">Pinned</button>
         <button type="button" class="adm-btn" data-filter="hidden">Hidden</button>
         <button type="button" class="adm-btn" data-filter="users" id="tabUsersBtn">Users (0)</button>
+        <button type="button" class="adm-btn" data-filter="multi-ips" id="tabMultiIpsBtn">Multi-Post IPs</button>
         <button type="button" class="adm-btn" data-filter="bans">Banned IPs</button>
         <input type="search" id="admSearch" class="text-input sm" style="max-width:220px;margin-left:auto;" placeholder="Search posts..." />
       </div>
@@ -411,6 +412,69 @@
                   <span>Joined: ${esc(joined)}</span>
                 </div>
                 ${u.email ? `<div style="font-size:0.78rem;color:var(--muted);">Email: ${esc(u.email)}</div>` : ''}`;
+              list.appendChild(row);
+            });
+            return;
+          }
+
+          if (filter === 'multi-ips') {
+            if (moreWrap) moreWrap.classList.add('hidden');
+            const mData = await api('/api/admin/multi-post-ips');
+            const items = mData.items || [];
+            if (!items.length) {
+              list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">গত ৩ ঘণ্টায় ৬ বা তার বেশি পোস্ট করা কোনো IP নেই।</div>';
+              return;
+            }
+            items.forEach((it) => {
+              const row = document.createElement('div');
+              row.className = 'adm-row';
+              const curMin = Number(it.cooldownMinutes) || 0;
+              const cdBadge = curMin >= 2
+                ? `<span class="adm-badge" style="background:rgba(245,158,11,0.2);color:#fbbf24;">Cooldown: ${curMin} min</span>`
+                : `<span class="adm-badge approved">Normal: 1 min</span>`;
+              const banBadge = it.isBanned ? `<span class="adm-badge" style="background:rgba(239,68,68,0.2);color:#f87171;">BANNED</span>` : '';
+              const samplesHtml = (it.samplePosts || []).map((sp) =>
+                `<div style="font-size:0.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">• ${esc(sp.body)}${sp.body.length >= 90 ? '…' : ''}</div>`
+              ).join('');
+              row.innerHTML = `
+                <div class="adm-row-top">
+                  <span>
+                    ${cdBadge} ${banBadge}
+                    <strong>IP: ${esc(it.ipMask)}</strong> · গত ৩ ঘণ্টায়: <strong style="color:#fbbf24;">${it.last3hPosts}</strong> · মোট: <strong>${it.totalPosts}</strong>${it.last10mPosts ? ` · ১০ মি.: <strong style="color:#f87171;">${it.last10mPosts}</strong>` : ''}
+                  </span>
+                  <span>${it.latestPostAt ? new Date(it.latestPostAt).toLocaleString() : ''}</span>
+                </div>
+                ${it.authors && it.authors.length ? `<div style="font-size:0.78rem;color:var(--muted);">Names: ${esc(it.authors.join(', '))}</div>` : ''}
+                ${samplesHtml}
+                <div class="adm-row-btns" style="align-items:center;">
+                  <button type="button" class="adm-btn${curMin === 2 ? ' accent' : ''}" data-cd="2">2 min</button>
+                  <button type="button" class="adm-btn${curMin === 3 ? ' accent' : ''}" data-cd="3">3 min</button>
+                  <button type="button" class="adm-btn${curMin === 5 ? ' accent' : ''}" data-cd="5">5 min</button>
+                  <button type="button" class="adm-btn${curMin === 10 ? ' accent' : ''}" data-cd="10">10 min</button>
+                  <input type="number" min="1" max="1440" class="text-input sm" data-custom-min style="width:74px;padding:4px 8px;font-size:0.78rem;" placeholder="Min" value="${curMin >= 2 ? curMin : ''}" />
+                  <button type="button" class="adm-btn approve" data-act="set-custom">Set</button>
+                  ${curMin >= 2 ? `<button type="button" class="adm-btn" data-cd="1">Reset (1m)</button>` : ''}
+                  <button type="button" class="adm-btn danger" data-act="ban-ip">Ban IP (24h)</button>
+                </div>`;
+              const applyCooldown = async (mins) => {
+                await api('/api/admin/ip-cooldown', {
+                  method: 'POST',
+                  body: JSON.stringify({ ipHash: it.ipHash, minutes: mins })
+                });
+                loadAll(true);
+              };
+              row.querySelectorAll('[data-cd]').forEach((btn) => {
+                btn.onclick = () => applyCooldown(Number(btn.getAttribute('data-cd')) || 1);
+              });
+              row.querySelector('[data-act="set-custom"]').onclick = () => {
+                const val = parseInt(row.querySelector('[data-custom-min]').value, 10);
+                if (!val || val < 1) return;
+                applyCooldown(val);
+              };
+              row.querySelector('[data-act="ban-ip"]').onclick = async () => {
+                await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: it.ipHash, ipMask: it.ipMask, hours: 24 }) });
+                loadAll(true);
+              };
               list.appendChild(row);
             });
             return;
