@@ -56,6 +56,9 @@
           <p style="font-size:0.78rem;color:var(--muted);" id="serverMeta">—</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="downloadBackupBtn" class="adm-btn approve">⬇ Backup Data</button>
+          <button type="button" id="restoreBackupBtn" class="adm-btn">⬆ Restore Data</button>
+          <input type="file" id="restoreBackupFile" accept=".json,application/json" class="hidden" />
           <button type="button" id="openChangePinBtn" class="adm-btn">Change Password</button>
           <button type="button" id="refreshBtn" class="adm-btn">Refresh</button>
           <button type="button" id="lockBtn" class="adm-btn danger">Lock</button>
@@ -444,6 +447,45 @@
         } finally { btn.disabled = false; }
       });
       $('refreshBtn').addEventListener('click', loadAll);
+      $('downloadBackupBtn').addEventListener('click', async () => {
+        const btn = $('downloadBackupBtn');
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/backup', { headers: { 'x-admin-pin': pin }, cache: 'no-store' });
+          if (!res.ok) { alert('Backup failed'); return; }
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `twostrangersplus-backup-${new Date().toISOString().slice(0, 10)}.json`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+        } finally { btn.disabled = false; }
+      });
+      $('restoreBackupBtn').addEventListener('click', () => $('restoreBackupFile').click());
+      $('restoreBackupFile').addEventListener('change', async () => {
+        const file = $('restoreBackupFile').files && $('restoreBackupFile').files[0];
+        if (!file) return;
+        if (!confirm(`Restore backup from "${file.name}"? This will replace current posts & users with the backup.`)) {
+          $('restoreBackupFile').value = '';
+          return;
+        }
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          const res = await api('/api/admin/restore', { method: 'POST', body: JSON.stringify(data) });
+          if (res && res.ok) {
+            alert(`Restore সফল! Posts: ${res.restoredPosts}, Users: ${res.restoredUsers}`);
+            loadAll(true);
+          } else {
+            alert((res && res.error) || 'Restore failed');
+          }
+        } catch {
+          alert('Invalid JSON backup file.');
+        } finally {
+          $('restoreBackupFile').value = '';
+        }
+      });
       $('cardRegUsers').addEventListener('click', () => {
         filter = 'users';
         document.querySelectorAll('[data-filter]').forEach((x) => x.classList.toggle('accent', x.getAttribute('data-filter') === 'users'));

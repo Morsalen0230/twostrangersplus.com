@@ -1075,7 +1075,12 @@ function toPublicPost(p, includeComments = false) {
 // EXPRESS MIDDLEWARE & ROUTES
 // ============================================================
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '24kb' }));
+const smallJsonParser = express.json({ limit: '24kb' });
+const restoreJsonParser = express.json({ limit: '25mb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/admin/restore') return restoreJsonParser(req, res, next);
+  return smallJsonParser(req, res, next);
+});
 
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1831,6 +1836,82 @@ app.post('/api/admin/settings/announcement', (req, res) => {
   saveSettingsToDisk(false);
   io.emit('site_announcement', appSettings.announcement);
   return res.json({ ok: true, announcement: appSettings.announcement });
+});
+
+app.get('/api/admin/backup', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const dmsObj = {};
+  for (const [k, list] of dmsByPair.entries()) dmsObj[k] = list.slice(-100);
+  const backup = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    posts: posts.slice(0, MAX_POSTS),
+    users: Array.from(usersByUsername.values()),
+    dms: dmsObj,
+    visits: visitStats,
+    settings: appSettings,
+    bans: Array.from(bannedIps.values())
+  };
+  const fname = `twostrangersplus-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
+  return res.json(backup);
+});
+
+app.post('/api/admin/restore', express.json({ limit: '25mb' }), (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const b = req.body;
+  if (!b || typeof b !== 'object') return res.status(400).json({ error: 'Invalid backup JSON.' });
+  let restoredPosts = 0;
+  let restoredUsers = 0;
+  if (Array.isArray(b.posts) && b.posts.length > 0) {
+    posts = b.posts.slice(0, MAX_POSTS);
+    restoredPosts = posts.length;
+    savePostsToDisk(true);
+  }
+  if (Array.isArray(b.users)) {
+    usersByUsername.clear();
+    for (const u of b.users) {
+      if (u && u.username && u.passwordHash && u.salt) {
+        usersByUsername.set(String(u.username).toLowerCase(), u);
+        restoredUsers += 1;
+      }
+    }
+    saveUsersToDisk(true);
+  }
+  if (b.dms && typeof b.dms === 'object') {
+    dmsByPair.clear();
+    for (const [k, list] of Object.entries(b.dms)) {
+      if (Array.isArray(list)) dmsByPair.set(k, list.slice(-100));
+    }
+    saveDmsToDisk(true);
+  }
+  if (b.visits && typeof b.visits === 'object') {
+    visitStats.totalVisits = Math.max(visitStats.totalVisits, Number(b.visits.totalVisits) || 0);
+    visitStats.todayVisits = Math.max(visitStats.todayVisits, Number(b.visits.todayVisits) || 0);
+    visitStats.appInstalls = Math.max(visitStats.appInstalls || 0, Number(b.visits.appInstalls) || 0);
+    visitStats.todayAppInstalls = Math.max(visitStats.todayAppInstalls || 0, Number(b.visits.todayAppInstalls) || 0);
+    if (Array.isArray(b.visits.todayUniques)) {
+      for (const h of b.visits.todayUniques) {
+        if (!visitStats.todayUniques.includes(h)) visitStats.todayUniques.push(h);
+      }
+    }
+    saveVisitsToDisk(true);
+  }
+  if (b.settings && typeof b.settings === 'object') {
+    if (typeof b.settings.requirePostApproval === 'boolean') appSettings.requirePostApproval = b.settings.requirePostApproval;
+    if (Array.isArray(b.settings.customBlockedWords)) appSettings.customBlockedWords = b.settings.customBlockedWords;
+    if (b.settings.announcement && typeof b.settings.announcement.text === 'string') appSettings.announcement = b.settings.announcement;
+    saveSettingsToDisk(true);
+  }
+  if (Array.isArray(b.bans)) {
+    bannedIps.clear();
+    for (const rec of b.bans) {
+      if (rec && rec.ipHash) bannedIps.set(rec.ipHash, rec);
+    }
+    saveBansToDisk(true);
+  }
+  return res.json({ ok: true, restoredPosts, restoredUsers });
 });
 
 app.post('/api/admin/posts/:id/pin', (req, res) => {
