@@ -238,7 +238,7 @@
   let nextConfirmArmed = false;
   let pendingInviteFrom = null;
   let pendingDmOpenUser = null;
-  let deferredInstallPrompt = null;
+  let deferredInstallPrompt = window.__pwaPrompt || null;
   let soundEnabled = localStorage.getItem('mk_sound') !== '0';
 
   // Crisp Zero-Dependency Web Audio Tactile Sounds (React / Reply / Message)
@@ -535,12 +535,15 @@
   }
   if (isStandalone && el.installAppBtn) el.installAppBtn.classList.add('hidden');
 
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
+  function activateInstallPrompt(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
     deferredInstallPrompt = e;
+    window.__pwaPrompt = e;
     if (el.installAppBtn) el.installAppBtn.classList.remove('hidden');
     if (el.pwaBanner && localStorage.getItem('mk_pwa_dismissed') !== '1') el.pwaBanner.classList.remove('hidden');
-  });
+  }
+  if (deferredInstallPrompt && !isStandalone) activateInstallPrompt(deferredInstallPrompt);
+  window.addEventListener('beforeinstallprompt', activateInstallPrompt);
 
   function reportAppInstallOnce() {
     if (localStorage.getItem('mk_pwa_installed_logged') === '1') return;
@@ -550,6 +553,7 @@
 
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
+    window.__pwaPrompt = null;
     if (el.installAppBtn) el.installAppBtn.classList.add('hidden');
     if (el.pwaBanner) el.pwaBanner.classList.add('hidden');
     reportAppInstallOnce();
@@ -573,10 +577,12 @@
   function hideModal(m) { if (m) { m.classList.add('hidden'); syncModalScrollLock(); } }
 
   async function triggerInstallApp() {
-    if (deferredInstallPrompt) {
-      deferredInstallPrompt.prompt();
-      try { await deferredInstallPrompt.userChoice; } catch {}
+    const promptEvt = deferredInstallPrompt || window.__pwaPrompt;
+    if (promptEvt) {
+      promptEvt.prompt();
+      try { await promptEvt.userChoice; } catch {}
       deferredInstallPrompt = null;
+      window.__pwaPrompt = null;
       return;
     }
     showModal(el.iosInstallModal);
