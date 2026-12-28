@@ -13,7 +13,7 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '47';
+  const CLIENT_APP_VERSION = '48';
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
@@ -1164,9 +1164,19 @@
   }
   if (el.cancelReplyBtn) el.cancelReplyBtn.addEventListener('click', clearReplyTarget);
 
+  const CMT_VOTES_KEY = 'mk_cmt_votes_v1';
+  let myCommentVotes = {};
+  try {
+    myCommentVotes = JSON.parse(localStorage.getItem(CMT_VOTES_KEY) || '{}') || {};
+  } catch { myCommentVotes = {}; }
+  function saveMyCommentVotes() {
+    try { localStorage.setItem(CMT_VOTES_KEY, JSON.stringify(myCommentVotes)); } catch {}
+  }
+
   function buildCommentNode(c) {
     const box = document.createElement('div');
     box.className = 'comment-item';
+    box.dataset.commentId = c.id;
 
     const head = document.createElement('div');
     head.className = 'comment-head';
@@ -1214,7 +1224,63 @@
 
     const foot = document.createElement('div');
     foot.className = 'comment-foot';
-    const spacer = document.createElement('span');
+
+    const reactGroup = document.createElement('div');
+    reactGroup.className = 'comment-react-group';
+    const curVote = myCommentVotes[c.id] || '';
+
+    const likeBtn = document.createElement('button');
+    likeBtn.type = 'button';
+    likeBtn.className = `comment-react-btn${curVote === 'like' ? ' is-liked' : ''}`;
+    likeBtn.setAttribute('data-cmt-react', 'like');
+    likeBtn.setAttribute('aria-label', 'Like');
+    likeBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg><span class="cmt-like-cnt">${Number(c.likes) || 0}</span>`;
+
+    const dislikeBtn = document.createElement('button');
+    dislikeBtn.type = 'button';
+    dislikeBtn.className = `comment-react-btn${curVote === 'dislike' ? ' is-disliked' : ''}`;
+    dislikeBtn.setAttribute('data-cmt-react', 'dislike');
+    dislikeBtn.setAttribute('aria-label', 'Dislike');
+    dislikeBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg><span class="cmt-dislike-cnt">${Number(c.dislikes) || 0}</span>`;
+
+    async function handleCommentReact(kind) {
+      if (!activeDetailPost) return;
+      const prev = myCommentVotes[c.id] || '';
+      const next = prev === kind ? 'none' : kind;
+      if (next === 'none') delete myCommentVotes[c.id];
+      else myCommentVotes[c.id] = next;
+      saveMyCommentVotes();
+
+      c.likes = Math.max(0, (Number(c.likes) || 0) + (prev === 'like' ? -1 : 0) + (next === 'like' ? 1 : 0));
+      c.dislikes = Math.max(0, (Number(c.dislikes) || 0) + (prev === 'dislike' ? -1 : 0) + (next === 'dislike' ? 1 : 0));
+      likeBtn.classList.toggle('is-liked', next === 'like');
+      dislikeBtn.classList.toggle('is-disliked', next === 'dislike');
+      const lSpan = likeBtn.querySelector('.cmt-like-cnt');
+      const dSpan = dislikeBtn.querySelector('.cmt-dislike-cnt');
+      if (lSpan) lSpan.textContent = String(c.likes);
+      if (dSpan) dSpan.textContent = String(c.dislikes);
+
+      try {
+        const res = await fetch(`/api/posts/${encodeURIComponent(activeDetailPost.id)}/comments/${encodeURIComponent(c.id)}/react`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: next, prev })
+        });
+        const data = await res.json();
+        if (res.ok && data && data.ok) {
+          c.likes = Number(data.likes) || 0;
+          c.dislikes = Number(data.dislikes) || 0;
+          if (lSpan) lSpan.textContent = String(c.likes);
+          if (dSpan) dSpan.textContent = String(c.dislikes);
+        }
+      } catch {}
+    }
+
+    likeBtn.addEventListener('click', () => handleCommentReact('like'));
+    dislikeBtn.addEventListener('click', () => handleCommentReact('dislike'));
+    reactGroup.appendChild(likeBtn);
+    reactGroup.appendChild(dislikeBtn);
+
     const repBtn = document.createElement('button');
     repBtn.type = 'button';
     repBtn.className = 'comment-reply-btn';
@@ -1234,7 +1300,7 @@
           <button type="button" class="reply-cancel-btn" aria-label="Cancel">&times;</button>
         </div>
         <div class="inline-reply-row">
-          <input type="text" class="inline-reply-input" maxlength="500" minlength="2" required placeholder="${lang === 'bn' ? 'এখানেই রিপ্লাই লিখুন...' : 'Write a reply...'}" />
+          <input type="text" class="inline-reply-input" minlength="2" required placeholder="${lang === 'bn' ? 'এখানেই রিপ্লাই লিখুন...' : 'Write a reply...'}" />
           <button type="submit" class="btn-primary sm">${lang === 'bn' ? 'পাঠান' : 'Send'}</button>
         </div>`;
       const cancelBtn = wrap.querySelector('.reply-cancel-btn');
@@ -1292,7 +1358,7 @@
       box.appendChild(wrap);
       inp.focus();
     });
-    foot.appendChild(spacer);
+    foot.appendChild(reactGroup);
     foot.appendChild(repBtn);
 
     box.appendChild(head);
@@ -3042,6 +3108,31 @@
   });
 
   // Real-time live Comment & Reply updates (updates card count + open Advice modal live)
+  socket.on('comment_reacted', (d = {}) => {
+    if (!d || !d.postId || !d.commentId) return;
+    const likes = Number(d.likes) || 0;
+    const dislikes = Number(d.dislikes) || 0;
+    const syncList = (list) => {
+      if (!Array.isArray(list)) return;
+      const c = list.find((x) => x && x.id === d.commentId);
+      if (c) { c.likes = likes; c.dislikes = dislikes; }
+    };
+    const item = loadedPosts.find((p) => p.id === d.postId);
+    if (item) syncList(item.comments);
+    if (activeDetailPost && activeDetailPost.id === d.postId) {
+      syncList(activeDetailPost.comments);
+      if (el.commentsList) {
+        const node = el.commentsList.querySelector(`.comment-item[data-comment-id="${CSS.escape(d.commentId)}"]`);
+        if (node) {
+          const lSpan = node.querySelector('.cmt-like-cnt');
+          const dSpan = node.querySelector('.cmt-dislike-cnt');
+          if (lSpan) lSpan.textContent = String(likes);
+          if (dSpan) dSpan.textContent = String(dislikes);
+        }
+      }
+    }
+  });
+
   socket.on('post_commented', (d = {}) => {
     if (!d || !d.postId || !d.comment) return;
     const item = loadedPosts.find((p) => p.id === d.postId);

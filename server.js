@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '47';
+const APP_VERSION = '48';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -1121,6 +1121,8 @@ function toPublicPost(p, includeComments = false) {
         isVerifiedAuthor: Boolean(cu),
         authorUsername: cu ? cu.username : '',
         authorAvatar: cu ? normalizeAvatar(cu.avatar, cu.username) : '',
+        likes: Number(c.likes) || 0,
+        dislikes: Number(c.dislikes) || 0,
         createdAt: c.createdAt
       };
     });
@@ -1137,7 +1139,7 @@ const avatarJsonParser = express.json({ limit: '250kb' });
 const restoreJsonParser = express.json({ limit: '25mb' });
 app.use((req, res, next) => {
   if (req.path === '/api/admin/restore') return restoreJsonParser(req, res, next);
-  if (req.path === '/api/auth/sync') return avatarJsonParser(req, res, next);
+  if (req.path === '/api/auth/sync' || req.path.endsWith('/comments')) return avatarJsonParser(req, res, next);
   return smallJsonParser(req, res, next);
 });
 
@@ -1613,7 +1615,7 @@ app.post('/api/posts/:id/comments', (req, res) => {
   if (isIpBanned(ipHash)) {
     return res.status(403).json({ error: 'আপনার আইপি সাময়িকভাবে সীমিত করা হয়েছে।' });
   }
-  if (!checkRateLimit(`cmt:${ipHash}`, 12, 5 * 60 * 1000)) {
+  if (!checkRateLimit(`cmt:${ipHash}`, 120, 5 * 60 * 1000)) {
     return res.status(429).json({ error: 'একটু ধীরে কমেন্ট করুন।' });
   }
 
@@ -1621,7 +1623,7 @@ app.post('/api/posts/:id/comments', (req, res) => {
   if (!post) return res.status(404).json({ error: 'Post not found.' });
 
   const commenter = getUserByToken(extractBearer(req));
-  const body = String((req.body && req.body.body) || '').trim().slice(0, 500);
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 20000);
   // Guests ALWAYS comment/reply as "নামহীন" (cannot spoof custom names like "Admin")
   const authorTag = commenter ? (commenter.displayName || commenter.username) : 'নামহীন';
   if (body.length < 2) return res.status(400).json({ error: 'কমপক্ষে ২ অক্ষরের পরামর্শ বা কমেন্ট লিখুন।' });
@@ -1630,9 +1632,6 @@ app.post('/api/posts/:id/comments', (req, res) => {
   if (err) return res.status(400).json({ error: err });
 
   if (!Array.isArray(post.comments)) post.comments = [];
-  if (post.comments.length >= MAX_COMMENTS_PER_POST) {
-    return res.status(400).json({ error: 'এই পোস্টে সর্বোচ্চ কমেন্ট পূর্ণ হয়ে গেছে।' });
-  }
 
   let parentId = null;
   let repliedToCommentId = null;
@@ -1661,6 +1660,8 @@ app.post('/api/posts/:id/comments', (req, res) => {
     isVerifiedAuthor: Boolean(commenter),
     status: cmtAutoFlagged ? 'pending' : 'approved',
     autoFlagged: cmtAutoFlagged,
+    likes: 0,
+    dislikes: 0,
     ipHash,
     ipMask: maskIp(ip),
     createdAt: Date.now()
@@ -1686,6 +1687,8 @@ app.post('/api/posts/:id/comments', (req, res) => {
     isVerifiedAuthor: Boolean(commenter),
     authorUsername: commenter ? commenter.username : '',
     authorAvatar: commenter ? normalizeAvatar(commenter.avatar, commenter.username) : '',
+    likes: 0,
+    dislikes: 0,
     createdAt: comment.createdAt
   };
   const liveCommentCount = post.comments.filter((c) => c && c.status !== 'pending').length;
@@ -1723,6 +1726,37 @@ app.post('/api/posts/:id/comments', (req, res) => {
     comment: publicComment,
     commentCount: liveCommentCount
   });
+});
+
+app.post('/api/posts/:postId/comments/:commentId/react', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`creact:${ipHash}`, 120, 60 * 1000)) {
+    return res.status(429).json({ error: 'Too many requests.' });
+  }
+  const post = posts.find((p) => p.id === req.params.postId && isPostPublic(p));
+  if (!post || !Array.isArray(post.comments)) {
+    return res.status(404).json({ error: 'Post not found.' });
+  }
+  const comment = post.comments.find((c) => c && c.id === req.params.commentId && c.status !== 'pending');
+  if (!comment) {
+    return res.status(404).json({ error: 'Comment not found.' });
+  }
+  const action = String((req.body && req.body.action) || '').toLowerCase();
+  const prev = String((req.body && req.body.prev) || '').toLowerCase();
+  if (action !== 'like' && action !== 'dislike' && action !== 'none') {
+    return res.status(400).json({ error: 'Invalid reaction.' });
+  }
+  comment.likes = Number(comment.likes) || 0;
+  comment.dislikes = Number(comment.dislikes) || 0;
+  if (prev === 'like') comment.likes = Math.max(0, comment.likes - 1);
+  else if (prev === 'dislike') comment.dislikes = Math.max(0, comment.dislikes - 1);
+  if (action === 'like') comment.likes += 1;
+  else if (action === 'dislike') comment.dislikes += 1;
+  savePostsToDisk(false);
+  const payload = { postId: post.id, commentId: comment.id, likes: comment.likes, dislikes: comment.dislikes };
+  io.emit('comment_reacted', payload);
+  return res.json({ ok: true, ...payload });
 });
 
 app.post('/api/posts/:id/report', (req, res) => {

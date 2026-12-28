@@ -99,7 +99,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=47" />
+  <link rel="stylesheet" href="/styles.css?v=48" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -356,8 +356,6 @@
         </div>
       </section>
 
-      <section id="searchPeopleBox" class="search-people-box hidden" aria-label="Matching people"></section>
-
       <section id="feedGrid" class="feed-stream" aria-live="polite"></section>
 
       <div id="emptyState" class="empty-state hidden">
@@ -370,12 +368,8 @@
       </div>
     </div>
 
-    <!-- Clean Right Utility Rail (Search + Note) -->
-    <aside class="side-rail" aria-label="Search and info">
-      <div class="search-inline">
-        <svg class="s-ico" aria-hidden="true"><use href="#ico-search"></use></svg>
-        <input type="search" id="searchInput" placeholder="গল্প, টপিক বা মানুষের নাম খুঁজুন..." autocomplete="off" />
-      </div>
+    <!-- Clean Right Utility Rail -->
+    <aside class="side-rail" aria-label="Info">
       <div class="rail-box">
         <div class="rail-title" data-i18n="brandTitle">Two Strangers+</div>
         <p class="rail-text" data-i18n="railDesc">লগইন ছাড়াই নিজের নামে বা নাম গোপন রেখে মনের কথা লিখুন ও পরামর্শ নিন।</p>
@@ -786,7 +780,7 @@
               <span id="replyIndicatorText">রিপ্লাই দিচ্ছেন: নামহীন</span>
               <button type="button" id="cancelReplyBtn" class="reply-cancel-btn" aria-label="Cancel reply">&times;</button>
             </div>
-            <textarea id="commentBodyInput" class="textarea-input" rows="2" maxlength="500" minlength="2" required placeholder="নাম গোপন রেখে সুন্দর একটি পরামর্শ লিখুন..."></textarea>
+            <textarea id="commentBodyInput" class="textarea-input" rows="2" minlength="2" required placeholder="নাম গোপন রেখে সুন্দর একটি পরামর্শ লিখুন..."></textarea>
             <div class="comment-form-row" style="justify-content:flex-end;">
               <button type="submit" id="submitCommentBtn" class="btn-primary sm" data-i18n="sendAdviceBtn">পরামর্শ দিন</button>
             </div>
@@ -986,6 +980,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=47"></script>
+  <script defer src="/app.js?v=48"></script>
 </body>
 </html>
