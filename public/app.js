@@ -13,7 +13,7 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '48';
+  const CLIENT_APP_VERSION = '51';
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
@@ -3108,6 +3108,43 @@
   });
 
   // Real-time live Comment & Reply updates (updates card count + open Advice modal live)
+  socket.on('post_removed', (d = {}) => {
+    if (!d || !d.id) return;
+    loadedPosts = loadedPosts.filter((p) => p && p.id !== d.id);
+    if (el.feedGrid) {
+      const card = el.feedGrid.querySelector(`.post-card[data-post-id="${CSS.escape(d.id)}"]`);
+      if (card) card.remove();
+    }
+    if (activeDetailPost && activeDetailPost.id === d.id) {
+      closeDetailModal();
+    }
+  });
+
+  socket.on('comment_removed', (d = {}) => {
+    if (!d || !d.postId || !d.commentId) return;
+    const item = loadedPosts.find((p) => p.id === d.postId);
+    if (item) {
+      if (Array.isArray(item.comments)) item.comments = item.comments.filter((c) => c && c.id !== d.commentId);
+      item.commentCount = Math.max(0, Number(d.commentCount) || 0);
+    }
+    if (el.feedGrid) {
+      const card = el.feedGrid.querySelector(`.post-card[data-post-id="${CSS.escape(d.postId)}"]`);
+      const lbl = card && card.querySelector('[data-cmt-count="1"] .cmt-lbl');
+      if (lbl) lbl.textContent = `${t('commentsLabel')} (${Math.max(0, Number(d.commentCount) || 0)})`;
+    }
+    if (activeDetailPost && activeDetailPost.id === d.postId) {
+      if (Array.isArray(activeDetailPost.comments)) {
+        activeDetailPost.comments = activeDetailPost.comments.filter((c) => c && c.id !== d.commentId);
+      }
+      activeDetailPost.commentCount = Math.max(0, Number(d.commentCount) || 0);
+      if (el.detailCommentCount) el.detailCommentCount.textContent = String(activeDetailPost.commentCount);
+      if (el.commentsList) {
+        const node = el.commentsList.querySelector(`.comment-item[data-comment-id="${CSS.escape(d.commentId)}"]`);
+        if (node) node.remove();
+      }
+    }
+  });
+
   socket.on('comment_reacted', (d = {}) => {
     if (!d || !d.postId || !d.commentId) return;
     const likes = Number(d.likes) || 0;

@@ -276,7 +276,25 @@
           row.querySelector('[data-act="hide"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/hide`, { method: 'POST' }); loadAll(true); };
           row.querySelector('[data-act="del"]').onclick = async () => { if (confirm('Delete permanently?')) { await api(`/api/admin/posts/${p.id}`, { method: 'DELETE' }); loadAll(true); } };
           const banBtn = row.querySelector('[data-act="ban"]');
-          if (banBtn) banBtn.onclick = async () => { await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: p.ipHash, ipMask: p.ipMask, hours: 24 }) }); loadAll(true); };
+          if (banBtn) banBtn.onclick = async () => {
+            banBtn.disabled = true;
+            banBtn.textContent = 'Banning...';
+            try {
+              const r = await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: p.ipHash, ipMask: p.ipMask, hours: 24 }) });
+              if (r && r.ok) {
+                banBtn.textContent = 'Banned ✓';
+                setTimeout(() => loadAll(true), 350);
+              } else {
+                banBtn.disabled = false;
+                banBtn.textContent = 'Ban IP (24h)';
+                alert((r && r.error) || 'Ban failed');
+              }
+            } catch {
+              banBtn.disabled = false;
+              banBtn.textContent = 'Ban IP (24h)';
+              alert('Network error — please try again.');
+            }
+          };
           listEl.appendChild(row);
         });
       }
@@ -352,9 +370,17 @@
               };
               const bBtn = row.querySelector('[data-act="ban-cmt"]');
               if (bBtn) bBtn.onclick = async () => {
-                await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: c.ipHash, ipMask: c.ipMask, hours: 24 }) });
-                await api(`/api/admin/posts/${encodeURIComponent(c.postId)}/comments/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
-                loadAll(true);
+                bBtn.disabled = true;
+                bBtn.textContent = 'Banning...';
+                try {
+                  await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: c.ipHash, ipMask: c.ipMask, hours: 24 }) });
+                  await api(`/api/admin/posts/${encodeURIComponent(c.postId)}/comments/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+                  loadAll(true);
+                } catch {
+                  bBtn.disabled = false;
+                  bBtn.textContent = 'Ban IP (24h)';
+                  alert('Network error — please try again.');
+                }
               };
               list.appendChild(row);
             });

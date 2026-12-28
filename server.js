@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '48';
+const APP_VERSION = '51';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -1172,6 +1172,21 @@ function toPublicPost(p, includeComments = false) {
 // EXPRESS MIDDLEWARE & ROUTES
 // ============================================================
 app.set('trust proxy', 1);
+
+// Global IP Ban enforcement (never blocks /admin so admin cannot lock themselves out)
+app.use((req, res, next) => {
+  if (req.path.startsWith('/admin') || req.path.startsWith('/api/admin')) return next();
+  const ipHash = hashIp(getClientIp(req));
+  if (!isIpBanned(ipHash)) return next();
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.path.startsWith('/api/')) {
+    return res.status(403).json({ error: 'আপনার আইপি সাময়িকভাবে ব্যান করা হয়েছে।' });
+  }
+  return res.status(403).type('text/html; charset=utf-8').send(
+    '<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access Restricted</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;padding:24px;text-align:center}.box{max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:28px 24px}h1{margin:0 0 10px;font-size:1.3rem;color:#f87171}p{margin:0;color:#cbd5e1;font-size:0.95rem;line-height:1.55}</style></head><body><div class="box"><h1>আপনার অ্যাক্সেস সীমিত করা হয়েছে</h1><p>কমিউনিটি নিয়ম ভঙ্গের কারণে আপনার আইপি সাময়িকভাবে ব্যান করা হয়েছে। নির্ধারিত সময় পর আবার চেষ্টা করুন।</p></div></body></html>'
+  );
+});
+
 const smallJsonParser = express.json({ limit: '24kb' });
 const avatarJsonParser = express.json({ limit: '250kb' });
 const restoreJsonParser = express.json({ limit: '25mb' });
@@ -2021,6 +2036,8 @@ app.delete('/api/admin/posts/:postId/comments/:commentId', (req, res) => {
   if (idx === -1) return res.status(404).json({ error: 'Comment not found' });
   post.comments.splice(idx, 1);
   savePostsToDisk(false);
+  const liveCount = post.comments.filter((x) => x && x.status !== 'pending').length;
+  io.emit('comment_removed', { postId: post.id, commentId: req.params.commentId, commentCount: liveCount });
   return res.json({ ok: true });
 });
 
@@ -2209,6 +2226,7 @@ app.post('/api/admin/posts/:id/hide', (req, res) => {
   post.hidden = !post.hidden;
   if (!post.hidden) post.reports = 0;
   savePostsToDisk(false);
+  if (post.hidden) io.emit('post_removed', { id: post.id });
   return res.json({ ok: true, hidden: post.hidden });
 });
 
@@ -2216,8 +2234,10 @@ app.delete('/api/admin/posts/:id', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   const idx = posts.findIndex((p) => p.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Not found' });
+  const removedId = posts[idx].id;
   posts.splice(idx, 1);
   savePostsToDisk(false);
+  io.emit('post_removed', { id: removedId });
   return res.json({ ok: true });
 });
 
@@ -2229,6 +2249,11 @@ app.post('/api/admin/ban', (req, res) => {
   if (!ipHash) return res.status(400).json({ error: 'ipHash required' });
   bannedIps.set(ipHash, { ipHash, ipMask, until: Date.now() + hours * 3600 * 1000 });
   saveBansToDisk(false);
+  for (const [, s] of io.sockets.sockets) {
+    if (s && s.data && s.data.ipHash === ipHash) {
+      try { s.disconnect(true); } catch {}
+    }
+  }
   return res.json({ ok: true });
 });
 
@@ -2514,8 +2539,10 @@ app.delete('/api/posts/:id', (req, res) => {
   const myLower = user.username.toLowerCase();
   const idx = posts.findIndex((p) => p.id === req.params.id && p.ownerUsername === myLower);
   if (idx === -1) return res.status(404).json({ error: 'Post not found.' });
+  const removedId = posts[idx].id;
   posts.splice(idx, 1);
   savePostsToDisk(false);
+  io.emit('post_removed', { id: removedId });
   return res.json({ ok: true });
 });
 
@@ -3095,7 +3122,14 @@ function getSocketIp(socket) {
 }
 
 io.on('connection', (socket) => {
-  recordVisit(hashIp(getSocketIp(socket)));
+  const sockIpHash = hashIp(getSocketIp(socket));
+  socket.data = socket.data || {};
+  socket.data.ipHash = sockIpHash;
+  if (isIpBanned(sockIpHash)) {
+    try { socket.disconnect(true); } catch {}
+    return;
+  }
+  recordVisit(sockIpHash);
   socket.emit('app_version', { v: APP_VERSION });
   broadcastChatStats();
 
