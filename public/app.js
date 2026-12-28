@@ -286,6 +286,75 @@
     } catch {}
   }
 
+  const MY_POST_IDS_KEY = 'mk_my_post_ids_v1';
+  let myPostIdsSet = new Set();
+  try {
+    const savedIds = JSON.parse(localStorage.getItem(MY_POST_IDS_KEY) || '[]');
+    if (Array.isArray(savedIds)) myPostIdsSet = new Set(savedIds);
+  } catch {}
+  function rememberMyPostId(id) {
+    if (!id) return;
+    myPostIdsSet.add(id);
+    const arr = Array.from(myPostIdsSet).slice(-200);
+    myPostIdsSet = new Set(arr);
+    try { localStorage.setItem(MY_POST_IDS_KEY, JSON.stringify(arr)); } catch {}
+  }
+  function isOwnPost(post) {
+    if (!post || !post.id) return false;
+    if (myPostIdsSet.has(post.id)) return true;
+    if (currentUser && post.isVerifiedAuthor && post.authorUsername &&
+        post.authorUsername.toLowerCase() === currentUser.username.toLowerCase()) {
+      return true;
+    }
+    return false;
+  }
+  function formatViewCount(n) {
+    const v = Math.max(1, Number(n) || 0);
+    if (v >= 1000000) return `${(v / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+    if (v >= 1000) return `${(v / 1000).toFixed(1).replace(/\.0$/, '')}K`;
+    return String(v);
+  }
+
+  // Lightweight batched impression tracker (counts each post once per browser session)
+  const VIEWED_SESSION_KEY = 'mk_viewed_posts_v1';
+  let viewedInSession = new Set();
+  try {
+    const sv = JSON.parse(sessionStorage.getItem(VIEWED_SESSION_KEY) || '[]');
+    if (Array.isArray(sv)) viewedInSession = new Set(sv);
+  } catch {}
+  const pendingViewIds = new Set();
+  let viewFlushTimer = null;
+  function flushPostViews() {
+    viewFlushTimer = null;
+    if (!pendingViewIds.size) return;
+    const batch = Array.from(pendingViewIds).slice(0, 30);
+    batch.forEach((id) => pendingViewIds.delete(id));
+    fetch('/api/posts/views', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: batch }),
+      keepalive: true
+    }).catch(() => {});
+  }
+  function queuePostView(postId) {
+    if (!postId || viewedInSession.has(postId)) return;
+    viewedInSession.add(postId);
+    try { sessionStorage.setItem(VIEWED_SESSION_KEY, JSON.stringify(Array.from(viewedInSession).slice(-400))); } catch {}
+    pendingViewIds.add(postId);
+    if (!viewFlushTimer) viewFlushTimer = setTimeout(flushPostViews, 2200);
+  }
+  const postViewObserver = ('IntersectionObserver' in window)
+    ? new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          const pid = entry.target && entry.target.dataset ? entry.target.dataset.postId : '';
+          if (pid) queuePostView(pid);
+          postViewObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.35 })
+    : null;
+
   let myReactions = {};
   try { myReactions = JSON.parse(localStorage.getItem('mk_reacts') || '{}') || {}; } catch { myReactions = {}; }
 
@@ -892,6 +961,14 @@
     cmtBtn.addEventListener('click', () => openPostDetail(post.id));
     left.appendChild(cmtBtn);
 
+    if (isOwnPost(post)) {
+      const viewPill = document.createElement('span');
+      viewPill.className = 'post-views-pill';
+      viewPill.title = lang === 'bn' ? 'শুধু আপনি দেখতে পাবেন — কতজন আপনার পোস্টটি দেখেছে' : 'Only visible to you — total views';
+      viewPill.innerHTML = `<svg class="btn-ico" aria-hidden="true"><use href="#ico-eye"></use></svg><span>${formatViewCount(post.views)}</span>`;
+      left.appendChild(viewPill);
+    }
+
     const right = document.createElement('div');
     right.className = 'card-foot-right';
     const storyBtn = document.createElement('button');
@@ -939,7 +1016,11 @@
       return;
     }
     if (el.emptyState) el.emptyState.classList.add('hidden');
-    loadedPosts.forEach((p) => el.feedGrid.appendChild(createPostCard(p)));
+    loadedPosts.forEach((p) => {
+      const card = createPostCard(p);
+      el.feedGrid.appendChild(card);
+      if (postViewObserver) postViewObserver.observe(card);
+    });
   }
 
   const FEED_CACHE_KEY = 'mk_feed_cache_v5';
@@ -1746,7 +1827,7 @@
       item.innerHTML = `
         <div class="mypost-top">
           <span><span class="status-pill ${isPending ? 'pending' : 'approved'}">${statusLabel}</span> · ${escHtml(p.authorTag || 'নামহীন')}</span>
-          <span>${formatRelativeTime(p.createdAt)}</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;"><span class="post-views-pill" style="height:22px;padding:0 7px;font-size:0.72rem;" title="মোট ভিউ"><svg class="btn-ico" style="width:13px;height:13px;" aria-hidden="true"><use href="#ico-eye"></use></svg><span>${formatViewCount(p.views)}</span></span>${formatRelativeTime(p.createdAt)}</span>
         </div>
         ${p.title ? `<div class="mypost-title">${escHtml(p.title)}</div>` : ''}
         <div class="mypost-body">${escHtml(p.body.length > 180 ? p.body.slice(0, 180) + '…' : p.body)}</div>
@@ -3446,6 +3527,7 @@
           return;
         }
         el.writeForm.reset();
+        if (data.post && data.post.id) rememberMyPostId(data.post.id);
         writeThemeManuallyPicked = false;
         playUiSound('reply');
         selectedWriteCat = 'none';

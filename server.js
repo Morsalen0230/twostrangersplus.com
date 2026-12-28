@@ -1401,6 +1401,27 @@ app.get('/api/posts/:id', (req, res) => {
   return res.json({ ok: true, post: toPublicPost(post, true) });
 });
 
+app.post('/api/posts/views', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  if (!checkRateLimit(`views:${ipHash}`, 30, 60 * 1000)) {
+    return res.status(429).json({ ok: false });
+  }
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.slice(0, 30) : [];
+  let updated = 0;
+  for (const rawId of ids) {
+    const id = String(rawId || '').trim();
+    if (!id) continue;
+    const p = posts.find((x) => x.id === id && isPostPublic(x));
+    if (p) {
+      p.views = (Number(p.views) || 0) + 1;
+      updated += 1;
+    }
+  }
+  if (updated > 0) postsDirty = true;
+  return res.json({ ok: true, updated });
+});
+
 const lastPostTsByKey = new Map();
 const POST_COOLDOWN_MS = 60 * 1000; // Minimum 1 minute between posts
 
