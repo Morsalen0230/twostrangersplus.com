@@ -283,7 +283,7 @@
             banBtn.disabled = true;
             banBtn.textContent = 'Banning...';
             try {
-              const r = await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: p.ipHash, ipMask: p.ipMask, hours: 24 }) });
+              const r = await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: p.ipHash, ipMask: p.ipMask, deviceId: p.deviceId || '', username: p.ownerUsername || '', hours: 24 }) });
               if (r && r.ok) {
                 banBtn.textContent = 'Banned ✓';
                 setTimeout(() => loadAll(true), 350);
@@ -387,7 +387,7 @@
               if (bBtn) bBtn.onclick = async () => {
                 bBtn.disabled = true;
                 bBtn.textContent = 'Banning...';
-                await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: r.reportedIpHash, ipMask: r.reportedIpMask, hours: 24 }) });
+                await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: r.reportedIpHash, ipMask: r.reportedIpMask, deviceId: r.reportedDeviceId || '', username: r.reportedUsername || '', hours: 24 }) });
                 await api(`/api/admin/chat-reports/${encodeURIComponent(r.id)}/dismiss`, { method: 'POST' });
                 loadAll(true);
               };
@@ -441,7 +441,7 @@
                 bBtn.disabled = true;
                 bBtn.textContent = 'Banning...';
                 try {
-                  await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: c.ipHash, ipMask: c.ipMask, hours: 24 }) });
+                  await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: c.ipHash, ipMask: c.ipMask, deviceId: c.deviceId || '', username: c.authorUsername || '', hours: 24 }) });
                   await api(`/api/admin/posts/${encodeURIComponent(c.postId)}/comments/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
                   loadAll(true);
                 } catch {

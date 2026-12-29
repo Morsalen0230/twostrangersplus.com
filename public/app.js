@@ -13,7 +13,20 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '56';
+  const CLIENT_APP_VERSION = '57';
+  const CLIENT_DEV_ID = (() => {
+    const KEY = 'mk_dev_id';
+    let id = '';
+    try { id = localStorage.getItem(KEY) || ''; } catch {}
+    if (!id) {
+      const m = document.cookie.match(/(?:^|;\s*)mk_dev_id=([a-zA-Z0-9_-]{8,48})/);
+      if (m) id = m[1];
+    }
+    if (!id) id = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    try { localStorage.setItem(KEY, id); } catch {}
+    try { document.cookie = `mk_dev_id=${id}; Path=/; Max-Age=31536000; SameSite=Lax`; } catch {}
+    return id;
+  })();
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
@@ -1890,6 +1903,7 @@
   // ============================================================
   const socket = io({
     autoConnect: false,
+    auth: { deviceId: CLIENT_DEV_ID },
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,
@@ -3497,6 +3511,10 @@
     if (!d || !d.msgId || !d.reactions) return;
     updateChatMsgReactionUI(d.msgId, Object.values(d.reactions));
   });
+  socket.on('ip_banned', () => {
+    location.reload();
+  });
+
   socket.on('admin_warning', (d = {}) => {
     if (!d || !d.text) return;
     playUiSound('msg');

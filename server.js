@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '56';
+const APP_VERSION = '57';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -217,6 +217,7 @@ function addChatReport(entry) {
     reason: String(entry.reason || '').slice(0, 140),
     reportedIpHash: String(entry.reportedIpHash || ''),
     reportedIpMask: String(entry.reportedIpMask || ''),
+    reportedDeviceId: String(entry.reportedDeviceId || ''),
     reportedUsername: String(entry.reportedUsername || '').slice(0, 32),
     reporterUsername: String(entry.reporterUsername || '').slice(0, 32),
     snippet: String(entry.snippet || '').slice(0, 240),
@@ -236,7 +237,7 @@ function detectChatSpamOrBot(text, recentTexts) {
   if (/(pornhub|xvideos|xnxx|xhamster|redtube|onlyfans|brazzers|xnnx|porn\s*link|18\+\s*link|deshi\s*video\s*link)/i.test(low)) {
     return { reason: 'Blocked Porn / Adult Link in Chat', blockDelivery: true };
   }
-  if (/(https?:\/\/|www\.|t\.me\/|wa\.me\/|bit\.ly\/|tinyurl\.com\/|[a-z0-9-]+\.(xyz|top|site|click|shop|vip|xxx|sex|porn)\b)/i.test(low) && !low.includes('twostrangersplus.com')) {
+  if (/(https?:\/\/|www\.|t\.me\/|wa\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|[a-z0-9-]+\.(com|net|org|xyz|top|site|click|shop|vip|xxx|sex|porn|live|website|online|info|me|io|tv)\b)/i.test(low) && !low.includes('twostrangersplus.com')) {
     return { reason: 'Blocked External / Spam Link in Chat', blockDelivery: true };
   }
   if (Array.isArray(recentTexts) && text.length >= 8) {
@@ -1081,7 +1082,40 @@ function maskIp(ip) {
   return s.slice(0, 10) + '…';
 }
 
+function parseCookieMap(cookieHeader) {
+  const out = {};
+  const raw = String(cookieHeader || '');
+  if (!raw) return out;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = v;
+  }
+  return out;
+}
+
+function getDeviceIdFromReq(req) {
+  const h = String((req && req.headers && req.headers['x-device-id']) || '').trim();
+  if (/^[a-zA-Z0-9_-]{8,48}$/.test(h)) return h;
+  const cookies = parseCookieMap(req && req.headers && req.headers.cookie);
+  const c = String(cookies.mk_dev_id || '').trim();
+  if (/^[a-zA-Z0-9_-]{8,48}$/.test(c)) return c;
+  return '';
+}
+
+function getDeviceIdFromSocket(socket) {
+  const authDev = String((socket && socket.handshake && socket.handshake.auth && socket.handshake.auth.deviceId) || '').trim();
+  if (/^[a-zA-Z0-9_-]{8,48}$/.test(authDev)) return authDev;
+  const cookies = parseCookieMap(socket && socket.handshake && socket.handshake.headers && socket.handshake.headers.cookie);
+  const c = String(cookies.mk_dev_id || '').trim();
+  if (/^[a-zA-Z0-9_-]{8,48}$/.test(c)) return c;
+  return '';
+}
+
 function isIpBanned(ipHash) {
+  if (!ipHash) return false;
   const rec = bannedIps.get(ipHash);
   if (!rec) return false;
   if (rec.until && rec.until > 0 && rec.until <= Date.now()) {
@@ -1090,6 +1124,69 @@ function isIpBanned(ipHash) {
     return false;
   }
   return true;
+}
+
+function isBannedAny(ipHash, deviceId, usernameLower) {
+  if (ipHash && isIpBanned(ipHash)) return true;
+  if (deviceId && isIpBanned(`dev:${deviceId}`)) return true;
+  if (usernameLower && isIpBanned(`usr:${String(usernameLower).toLowerCase()}`)) return true;
+  return false;
+}
+
+// Track reports per offender across Wall + Chat; 3 reports => automatic 24h Triple Ban (IP + Device + Account)
+const offenderReportsMap = new Map(); // key -> { count, firstAt }
+function applyTripleBan({ ipHash, ipMask, deviceId, username, hours = 24 }) {
+  const until = Date.now() + hours * 3600 * 1000;
+  const uLower = String(username || '').trim().toLowerCase();
+  const maskLbl = String(ipMask || ipHash || uLower || 'unknown');
+  if (ipHash) bannedIps.set(ipHash, { ipHash, ipMask: maskLbl, until });
+  if (deviceId) bannedIps.set(`dev:${deviceId}`, { ipHash: `dev:${deviceId}`, ipMask: `Device (${maskLbl})`, until });
+  if (uLower) bannedIps.set(`usr:${uLower}`, { ipHash: `usr:${uLower}`, ipMask: `User @${uLower}`, until });
+  saveBansToDisk(false);
+  for (const [, s] of io.sockets.sockets) {
+    const matchIp = ipHash && s && s.data && s.data.ipHash === ipHash;
+    const matchDev = deviceId && s && s.data && s.data.deviceId === deviceId;
+    const matchUser = uLower && onlineByUser.get(uLower) === s.id;
+    if (matchIp || matchDev || matchUser) {
+      try { s.emit('ip_banned'); } catch {}
+      try { s.disconnect(true); } catch {}
+    }
+  }
+}
+
+function recordOffenderReportAndAutoBan({ ipHash, ipMask, deviceId, username }) {
+  const key = deviceId ? `dev:${deviceId}` : (ipHash || (username ? `usr:${String(username).toLowerCase()}` : ''));
+  if (!key) return false;
+  const now = Date.now();
+  let rec = offenderReportsMap.get(key);
+  if (!rec || now - rec.firstAt > 24 * 3600 * 1000) {
+    rec = { count: 0, firstAt: now };
+  }
+  rec.count += 1;
+  offenderReportsMap.set(key, rec);
+  if (offenderReportsMap.size > 10000) offenderReportsMap.clear();
+  if (rec.count >= 3) {
+    offenderReportsMap.delete(key);
+    applyTripleBan({ ipHash, ipMask, deviceId, username, hours: 24 });
+    return true;
+  }
+  return false;
+}
+
+function stripInvisibleChars(s) {
+  return String(s || '').replace(/[\u200B-\u200F\u202A-\u202E\u2060\u3164\u2800\uFEFF]/g, '').trim();
+}
+
+function isReservedAdminName(raw) {
+  const clean = stripInvisibleChars(raw).toLowerCase();
+  if (!clean) return false;
+  const folded = clean
+    .replace(/[@4]/g, 'a').replace(/[1!|l]/g, 'i').replace(/0/g, 'o').replace(/3/g, 'e').replace(/[5$]/g, 's')
+    .replace(/[^a-z\u0980-\u09FF]/g, '');
+  if (/(admin|admln|admn|moderator|twostranger|official|staff|support|owner|অ্যাডমিন|এডমিন|অ্যাডমীন|এডমীন|মডারেটর)/.test(folded)) {
+    return true;
+  }
+  return false;
 }
 
 const rateBuckets = new Map(); // key -> number[]
@@ -1141,14 +1238,32 @@ const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|21\s*\+|dirty\s*(?:chat|talk|fun|mind|min
 const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
 const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
 
-const AUTO_HOLD_BANGLA_STEM_RE = /(চুদা|চুদি|চোদা|চোদি|চুদে|চোদনা|মাদারচোদ|বাইনচোদ|বোকাচোদা|মাগি|মাগী|খানকি|খানকী|ভোদা|গুদের|বাঁড়া|রান্ডি|বেশ্যা|সাওয়া|শাওয়া)/;
+const AUTO_HOLD_BANGLA_STEM_RE = /(চুদা|চুদি|চোদা|চোদি|চুদে|চোদনা|চোদন|চুদ|চোদ|মাদারচোদ|বাইনচোদ|বোকাচোদা|মাগি|মাগী|খানকি|খানকী|ভোদা|ভুদা|গুদের|গুদ|বাঁড়া|বাড়া|বালের|ধোন|রান্ডি|রাণ্ডি|বেশ্যা|সাওয়া|শাওয়া|শালার|হারামি|হারামজাদা|কুত্তার|শুয়োর|শুওর|হিজলা|হিজড়া|হিলাই|হিলাও|পর্ণ|সেক্স|ন্যুড|পুটকি|দুদু|গোপনাঙ্গ|সুডোল|যৌনাঙ্গ|পুরুষাঙ্গ|স্তন)/;
+const AUTO_HOLD_BANGLISH_STEM_RE = /(chuda|chudi|choda|chodi|chude|chodna|madarchod|maderchod|bainchod|behenchod|bokachoda|bokaachoda|khanki|khanky|bhoda|voda|buda|guder|baler|randi|beshya|harami|haramjada|kuttar|shuor|hijla|hijra|hilai|hilao|putki|bhosdike|chutiya|lauda|gaand|randwa|apu\s*need|come\s*to\s*inb?o?x|\binbx\b)/i;
+// Hybrid Bangla+Latin evasion (e.g. "চুdi", "চোda", "মাgi", "খানki", "ভোda")
+const AUTO_HOLD_HYBRID_RE = /(চু\s*d|চো\s*d|চ\s*u\s*d|মা\s*g\s*i|খা\s*n\s*k|ভো\s*d|ভু\s*d|গু\s*d|বাঁ\s*r|রা\s*n\s*d|বে\s*s\s*h|chu\s*দ|cho\s*দ|ma\s*গি|khan\s*কি|vo\s*দা)/i;
+
+function hasCopyPasteFlood(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter((l) => l.length >= 8);
+  if (lines.length < 3) return false;
+  const counts = new Map();
+  for (const l of lines) {
+    const c = (counts.get(l) || 0) + 1;
+    if (c >= 3) return true;
+    counts.set(l, c);
+  }
+  return false;
+}
 
 function needsManualReview(text) {
   const { raw, deSplit, leet, squeezed } = normalizeForModeration(text);
   if (
-    AUTO_HOLD_LATIN_RE.test(raw) || AUTO_HOLD_LATIN_RE.test(deSplit) || AUTO_HOLD_LATIN_RE.test(leet) || AUTO_HOLD_LATIN_RE.test(squeezed)
+    hasCopyPasteFlood(raw)
+    || AUTO_HOLD_LATIN_RE.test(raw) || AUTO_HOLD_LATIN_RE.test(deSplit) || AUTO_HOLD_LATIN_RE.test(leet) || AUTO_HOLD_LATIN_RE.test(squeezed)
     || AUTO_HOLD_BANGLA_RE.test(raw) || AUTO_HOLD_BANGLA_RE.test(deSplit)
     || AUTO_HOLD_BANGLA_STEM_RE.test(raw) || AUTO_HOLD_BANGLA_STEM_RE.test(deSplit)
+    || AUTO_HOLD_BANGLISH_STEM_RE.test(raw) || AUTO_HOLD_BANGLISH_STEM_RE.test(deSplit) || AUTO_HOLD_BANGLISH_STEM_RE.test(leet) || AUTO_HOLD_BANGLISH_STEM_RE.test(squeezed)
+    || AUTO_HOLD_HYBRID_RE.test(raw) || AUTO_HOLD_HYBRID_RE.test(deSplit)
     || AUTO_HOLD_OBFUSCATED_RE.test(raw)
     || AUTO_HOLD_SOLICIT_RE.test(raw) || AUTO_HOLD_SOLICIT_RE.test(deSplit) || AUTO_HOLD_SOLICIT_RE.test(leet) || AUTO_HOLD_SOLICIT_RE.test(squeezed)
   ) {
@@ -1248,17 +1363,25 @@ function toPublicPost(p, includeComments = false) {
 // ============================================================
 app.set('trust proxy', 1);
 
-// Global IP Ban enforcement (never blocks /admin so admin cannot lock themselves out)
+// Global IP + Device + User Ban enforcement (never blocks /admin so admin cannot lock themselves out)
 app.use((req, res, next) => {
   if (req.path.startsWith('/admin') || req.path.startsWith('/api/admin')) return next();
   const ipHash = hashIp(getClientIp(req));
-  if (!isIpBanned(ipHash)) return next();
+  let devId = getDeviceIdFromReq(req);
+  if (!devId) {
+    devId = `d${crypto.randomBytes(8).toString('hex')}`;
+    res.setHeader('Set-Cookie', `mk_dev_id=${devId}; Path=/; Max-Age=31536000; SameSite=Lax`);
+  }
+  req._deviceId = devId;
+  const authUser = getUserByToken(extractBearer(req));
+  const uLower = authUser ? authUser.username.toLowerCase() : '';
+  if (!isBannedAny(ipHash, devId, uLower)) return next();
   res.setHeader('Cache-Control', 'no-store');
   if (req.path.startsWith('/api/')) {
-    return res.status(403).json({ error: 'আপনার আইপি সাময়িকভাবে ব্যান করা হয়েছে।' });
+    return res.status(403).json({ error: 'আপনার আইপি/ডিভাইস সাময়িকভাবে ব্যান করা হয়েছে।' });
   }
   return res.status(403).type('text/html; charset=utf-8').send(
-    '<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access Restricted</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;padding:24px;text-align:center}.box{max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:28px 24px}h1{margin:0 0 10px;font-size:1.3rem;color:#f87171}p{margin:0;color:#cbd5e1;font-size:0.95rem;line-height:1.55}</style></head><body><div class="box"><h1>আপনার অ্যাক্সেস সীমিত করা হয়েছে</h1><p>কমিউনিটি নিয়ম ভঙ্গের কারণে আপনার আইপি সাময়িকভাবে ব্যান করা হয়েছে। নির্ধারিত সময় পর আবার চেষ্টা করুন।</p></div></body></html>'
+    '<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access Restricted</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;padding:24px;text-align:center}.box{max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:28px 24px}h1{margin:0 0 10px;font-size:1.3rem;color:#f87171}p{margin:0;color:#cbd5e1;font-size:0.95rem;line-height:1.55}</style></head><body><div class="box"><h1>আপনার অ্যাক্সেস সীমিত করা হয়েছে</h1><p>কমিউনিটি নিয়ম ভঙ্গের কারণে আপনার ডিভাইস/আইপি সাময়িকভাবে ব্যান করা হয়েছে। নির্ধারিত সময় পর আবার চেষ্টা করুন।</p></div></body></html>'
   );
 });
 
@@ -1684,7 +1807,8 @@ app.post('/api/posts', (req, res) => {
   const body = String((req.body && req.body.body) || '').trim().slice(0, 1200);
   const rawAuthor = String((req.body && (req.body.authorTag || req.body.alias)) || '').trim().slice(0, 32);
   // Logged-in users ALWAYS post with their account displayName (cannot spoof); guests can type any custom name
-  const authorTag = authUser ? (authUser.displayName || authUser.username) : (rawAuthor || 'নামহীন');
+  // Guests ALWAYS post as "নামহীন" (cannot type custom names or spoof "Admin")
+  const authorTag = authUser ? (stripInvisibleChars(authUser.displayName || authUser.username) || authUser.username) : 'নামহীন';
 
   if (body.length < 15) {
     return res.status(400).json({ error: 'কমপক্ষে ১৫ অক্ষরের মধ্যে আপনার মনের কথা লিখুন।' });
@@ -1714,6 +1838,7 @@ app.post('/api/posts', (req, res) => {
     hidden: false,
     ipHash,
     ipMask: maskIp(ip),
+    deviceId: req._deviceId || getDeviceIdFromReq(req),
     createdAt: Date.now()
   };
 
@@ -1837,6 +1962,7 @@ app.post('/api/posts/:id/comments', (req, res) => {
     reports: 0,
     ipHash,
     ipMask: maskIp(ip),
+    deviceId: req._deviceId || getDeviceIdFromReq(req),
     createdAt: Date.now()
   };
   post.comments.push(comment);
@@ -1945,7 +2071,21 @@ app.post('/api/posts/:postId/comments/:commentId/report', (req, res) => {
   if (!comment) return res.status(404).json({ error: 'Comment not found.' });
   comment.reports = (Number(comment.reports) || 0) + 1;
   postsDirty = true;
-  return res.json({ ok: true, reports: comment.reports });
+  const autoBanned = recordOffenderReportAndAutoBan({
+    ipHash: comment.ipHash || '',
+    ipMask: comment.ipMask || '',
+    deviceId: comment.deviceId || '',
+    username: comment.authorUsername || ''
+  });
+  if (comment.reports >= 3) {
+    const idx = post.comments.findIndex((c) => c && c.id === comment.id);
+    if (idx !== -1) {
+      post.comments.splice(idx, 1);
+      const liveCount = post.comments.filter((x) => x && x.status !== 'pending').length;
+      io.emit('comment_removed', { postId: post.id, commentId: comment.id, commentCount: liveCount });
+    }
+  }
+  return res.json({ ok: true, reports: comment.reports, autoBanned });
 });
 
 app.post('/api/posts/:id/report', (req, res) => {
@@ -1957,7 +2097,18 @@ app.post('/api/posts/:id/report', (req, res) => {
   const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
   if (!post) return res.status(404).json({ error: 'Post not found.' });
   post.reports = (Number(post.reports) || 0) + 1;
-  if (post.reports >= 5) post.hidden = true;
+  if (!post.isAdminPost) {
+    recordOffenderReportAndAutoBan({
+      ipHash: post.ipHash || '',
+      ipMask: post.ipMask || '',
+      deviceId: post.deviceId || '',
+      username: post.ownerUsername || ''
+    });
+    if (post.reports >= 3) {
+      post.hidden = true;
+      io.emit('post_removed', { id: post.id });
+    }
+  }
   savePostsToDisk(false);
   return res.json({ ok: true });
 });
@@ -2099,7 +2250,9 @@ app.get('/api/admin/posts', (req, res) => {
       reports: p.reports || 0,
       hidden: Boolean(p.hidden),
       ipHash: p.ipHash || '',
-      ipMask: p.ipMask || ''
+      ipMask: p.ipMask || '',
+      deviceId: p.deviceId || '',
+      ownerUsername: p.ownerUsername || ''
     }))
   });
 });
@@ -2136,6 +2289,8 @@ app.get('/api/admin/comments', (req, res) => {
           reports: Number(c.reports) || 0,
           ipHash: c.ipHash || '',
           ipMask: c.ipMask || '',
+          deviceId: c.deviceId || '',
+          authorUsername: c.authorUsername || '',
           createdAt: c.createdAt || 0
         });
       }
@@ -2420,12 +2575,21 @@ app.post('/api/admin/ban', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   const ipHash = String((req.body && req.body.ipHash) || '').trim();
   const ipMask = String((req.body && req.body.ipMask) || '').trim() || ipHash;
+  const deviceId = String((req.body && req.body.deviceId) || '').trim();
+  const username = String((req.body && req.body.username) || '').trim().toLowerCase();
   const hours = Math.max(1, Math.min(8760, Number((req.body && req.body.hours) || 24)));
-  if (!ipHash) return res.status(400).json({ error: 'ipHash required' });
-  bannedIps.set(ipHash, { ipHash, ipMask, until: Date.now() + hours * 3600 * 1000 });
+  if (!ipHash && !deviceId && !username) return res.status(400).json({ error: 'ipHash or deviceId required' });
+  const until = Date.now() + hours * 3600 * 1000;
+  if (ipHash) bannedIps.set(ipHash, { ipHash, ipMask, until });
+  if (deviceId) bannedIps.set(`dev:${deviceId}`, { ipHash: `dev:${deviceId}`, ipMask: `Device (${ipMask})`, until });
+  if (username) bannedIps.set(`usr:${username}`, { ipHash: `usr:${username}`, ipMask: `User @${username}`, until });
   saveBansToDisk(false);
   for (const [, s] of io.sockets.sockets) {
-    if (s && s.data && s.data.ipHash === ipHash) {
+    const matchIp = ipHash && s && s.data && s.data.ipHash === ipHash;
+    const matchDev = deviceId && s && s.data && s.data.deviceId === deviceId;
+    const matchUser = username && onlineByUser.get(username) === s.id;
+    if (matchIp || matchDev || matchUser) {
+      try { s.emit('ip_banned'); } catch {}
       try { s.disconnect(true); } catch {}
     }
   }
@@ -2547,6 +2711,9 @@ app.get('/api/auth/check-username', (req, res) => {
   if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
     return res.json({ ok: true, valid: false, available: false, reason: 'ইউজারনেম ৩–২০ অক্ষরের (ইংরেজি অক্ষর, সংখ্যা বা _) হতে হবে।' });
   }
+  if (isReservedAdminName(username)) {
+    return res.json({ ok: true, valid: false, available: false, reason: 'Admin বা অফিশিয়াল নাম ব্যবহার করা যাবে না।' });
+  }
   const taken = usersByUsername.has(username.toLowerCase());
   return res.json({
     ok: true,
@@ -2578,6 +2745,9 @@ app.post('/api/auth/register', async (req, res) => {
   if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
     return res.status(400).json({ error: 'ইউজারনেম ৩–২০ অক্ষরের (ইংরেজি অক্ষর, সংখ্যা বা _) হতে হবে।' });
   }
+  if (isReservedAdminName(username)) {
+    return res.status(400).json({ error: 'Admin বা অফিশিয়াল নাম ইউজারনেম হিসেবে ব্যবহার করা যাবে না।' });
+  }
   const lower = username.toLowerCase();
   if (usersByUsername.has(lower)) {
     return res.status(409).json({ error: 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে—অন্য ইউজারনেম দিন।', code: 'USERNAME_TAKEN' });
@@ -2585,7 +2755,10 @@ app.post('/api/auth/register', async (req, res) => {
   if (password.length < 6 || password.length > 64) {
     return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
   }
-  const displayName = String((req.body && req.body.displayName) || '').trim().slice(0, 24) || username;
+  const displayName = stripInvisibleChars((req.body && req.body.displayName) || '').slice(0, 24) || username;
+  if (isReservedAdminName(displayName)) {
+    return res.status(400).json({ error: 'Admin বা অফিশিয়াল নাম ডিসপ্লে নাম হিসেবে ব্যবহার করা যাবে না।' });
+  }
   const avatar = normalizeAvatar(req.body && req.body.avatar, username);
   const salt = crypto.randomBytes(16).toString('hex');
   const passwordHash = await hashPasswordAsync(password, salt);
@@ -2665,7 +2838,11 @@ app.post('/api/auth/sync', (req, res) => {
   const user = getUserByToken(extractBearer(req));
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   if (req.body && typeof req.body.displayName === 'string') {
-    user.displayName = req.body.displayName.trim().slice(0, 24) || user.username;
+    const cleanDn = stripInvisibleChars(req.body.displayName).slice(0, 24) || user.username;
+    if (isReservedAdminName(cleanDn)) {
+      return res.status(400).json({ error: 'Admin বা অফিশিয়াল নাম ব্যবহার করা যাবে না।' });
+    }
+    user.displayName = cleanDn;
   }
   if (req.body && typeof req.body.bio === 'string') {
     const cleanBio = req.body.bio.trim().slice(0, 140);
@@ -3076,6 +3253,10 @@ app.post('/api/dm/:username', (req, res) => {
   if (!text) return res.status(400).json({ error: 'মেসেজ লিখুন।' });
   const err = validateContent(text);
   if (err) return res.status(400).json({ error: err });
+  const dmBotHit = detectChatSpamOrBot(text, []);
+  if ((dmBotHit && dmBotHit.blockDelivery) || needsManualReview(text) || CHAT_MORF_HARASS_RE.test(text)) {
+    return res.status(400).json({ error: '🚫 অশালীন কথা, সেক্স/হর্নি চ্যাট বা কোনো লিংক ইনবক্সে পাঠানো সম্পূর্ণ নিষেধ!' });
+  }
 
   const rawReply = req.body && req.body.replyTo && typeof req.body.replyTo === 'object' ? req.body.replyTo : null;
   const replyTo = rawReply && rawReply.text
@@ -3159,15 +3340,23 @@ app.post('/api/dm/:username/report', (req, res) => {
   const targetSock = targetSid ? io.sockets.sockets.get(targetSid) : null;
   const reportedIpHash = (targetSock && targetSock.data && targetSock.data.ipHash) || '';
   const reportedIpMask = (targetSock && targetSock.data && targetSock.data.ipMask) || `@${targetUser.username}`;
+  const reportedDeviceId = (targetSock && targetSock.data && targetSock.data.deviceId) || '';
   addChatReport({
     type: 'user_report',
     reason,
     reportedIpHash,
     reportedIpMask,
+    reportedDeviceId,
     reportedUsername: targetUser.username,
     reporterUsername: user.username,
     snippet: list[list.length - 1] || reason,
     recentMessages: list
+  });
+  recordOffenderReportAndAutoBan({
+    ipHash: reportedIpHash,
+    ipMask: reportedIpMask,
+    deviceId: reportedDeviceId,
+    username: targetUser.username
   });
   return res.json({ ok: true });
 });
@@ -3431,10 +3620,13 @@ function getSocketIp(socket) {
 io.on('connection', (socket) => {
   const sockRawIp = getSocketIp(socket);
   const sockIpHash = hashIp(sockRawIp);
+  const sockDevId = getDeviceIdFromSocket(socket);
   socket.data = socket.data || {};
   socket.data.ipHash = sockIpHash;
   socket.data.ipMask = maskIp(sockRawIp);
-  if (isIpBanned(sockIpHash)) {
+  socket.data.deviceId = sockDevId;
+  if (isBannedAny(sockIpHash, sockDevId, '')) {
+    try { socket.emit('ip_banned'); } catch {}
     try { socket.disconnect(true); } catch {}
     return;
   }
@@ -3642,6 +3834,7 @@ io.on('connection', (socket) => {
           reason: botHit.reason,
           reportedIpHash: sIpHash,
           reportedIpMask: (socket.data && socket.data.ipMask) || maskIp(getSocketIp(socket)),
+          reportedDeviceId: (socket.data && socket.data.deviceId) || '',
           reportedUsername: st.username || '',
           reporterUsername: 'Auto-Detector',
           snippet: text,
@@ -3649,30 +3842,38 @@ io.on('connection', (socket) => {
         });
       }
       if (botHit.blockDelivery) {
-        socket.emit('chat_notice', { text: '🚫 স্প্যাম লিংক, পর্ণ লিংক বা বট মেসেজ পাঠানো নিষেধ! আপনার কার্যকলাপ অ্যাডমিনের কাছে রিপোর্ট করা হয়েছে।' });
+        const warnTxt = '🚫 স্প্যাম, বট বা কোনো ওয়েবসাইট লিংক মেসেজে পাঠানো সম্পূর্ণ নিষেধ! আপনার মেসেজটি পাঠানো হয়নি—আবার চেষ্টা করলে আপনার ডিভাইস ব্যান করা হবে।';
+        socket.emit('chat_notice', { text: warnTxt });
+        socket.emit('admin_warning', { text: warnTxt });
         return;
       }
     }
 
-    if (CHAT_MORF_HARASS_RE.test(text) || needsManualReview(text)) {
-      socket.emit('chat_notice', { text: '⚠️ অনুগ্রহ করে "m or f" বা অশালীন কথা এড়িয়ে ভদ্রভাবে কথা বলুন—হ্যারাসমেন্টের রিপোর্ট হলে আইপি ব্যান করা হবে।' });
-      if (needsManualReview(text)) {
-        const sIpHash = (socket.data && socket.data.ipHash) || '';
-        const lastAl = lastBotAlertByIp.get(`harass:${sIpHash}`) || 0;
-        if (now - lastAl > 2 * 60 * 1000) {
-          lastBotAlertByIp.set(`harass:${sIpHash}`, now);
-          addChatReport({
-            type: 'bot_alert',
-            reason: 'Abusive / Adult Language in Chat',
-            reportedIpHash: sIpHash,
-            reportedIpMask: (socket.data && socket.data.ipMask) || maskIp(getSocketIp(socket)),
-            reportedUsername: st.username || '',
-            reporterUsername: 'Auto-Detector',
-            snippet: text,
-            recentMessages: (room && room.history) ? room.history.slice(-10) : [text]
-          });
-        }
+    if (needsManualReview(text)) {
+      const sIpHash = (socket.data && socket.data.ipHash) || '';
+      const lastAl = lastBotAlertByIp.get(`harass:${sIpHash}`) || 0;
+      if (now - lastAl > 60 * 1000) {
+        lastBotAlertByIp.set(`harass:${sIpHash}`, now);
+        addChatReport({
+          type: 'bot_alert',
+          reason: 'Blocked Abusive / Adult Message in Chat',
+          reportedIpHash: sIpHash,
+          reportedIpMask: (socket.data && socket.data.ipMask) || maskIp(getSocketIp(socket)),
+          reportedDeviceId: (socket.data && socket.data.deviceId) || '',
+          reportedUsername: st.username || '',
+          reporterUsername: 'Auto-Detector',
+          snippet: text,
+          recentMessages: (room && room.history) ? room.history.slice(-10) : [text]
+        });
       }
+      const warnTxt = '🚫 অশালীন কথা, গালি বা অ্যাডাল্ট মেসেজ পাঠানো সম্পূর্ণ নিষেধ! আপনার মেসেজটি পাঠানো হয়নি—আবার চেষ্টা করলে আপনার ডিভাইস ব্যান করা হবে।';
+      socket.emit('chat_notice', { text: warnTxt });
+      socket.emit('admin_warning', { text: warnTxt });
+      return;
+    }
+
+    if (CHAT_MORF_HARASS_RE.test(text)) {
+      socket.emit('chat_notice', { text: '⚠️ অনুগ্রহ করে "m or f" বা অশালীন কথা এড়িয়ে ভদ্রভাবে কথা বলুন—হ্যারাসমেন্টের রিপোর্ট হলে আপনার ডিভাইস ব্যান করা হবে।' });
     }
 
     pSock.emit('receive_message', { id: msgId, text, timestamp: now, replyTo });
@@ -3698,15 +3899,23 @@ io.on('connection', (socket) => {
     const reason = String((payload && payload.reason) || 'User reported chat partner').trim().slice(0, 140);
     const pIpHash = (pSock && pSock.data && pSock.data.ipHash) || '';
     const pIpMask = (pSock && pSock.data && pSock.data.ipMask) || (pSock ? maskIp(getSocketIp(pSock)) : 'unknown');
+    const pDevId = (pSock && pSock.data && pSock.data.deviceId) || '';
     addChatReport({
       type: 'user_report',
       reason,
       reportedIpHash: pIpHash,
       reportedIpMask: pIpMask,
+      reportedDeviceId: pDevId,
       reportedUsername: (pSt && pSt.username) || '',
       reporterUsername: st.username || 'Guest',
       snippet: (room && room.history && room.history.length) ? room.history[room.history.length - 1] : reason,
       recentMessages: (room && room.history) ? room.history.slice(-10) : []
+    });
+    recordOffenderReportAndAutoBan({
+      ipHash: pIpHash,
+      ipMask: pIpMask,
+      deviceId: pDevId,
+      username: (pSt && pSt.username) || ''
     });
     socket.emit('chat_notice', { text: '🚩 রিপোর্ট অ্যাডমিনের কাছে পাঠানো হয়েছে—ধন্যবাদ!' });
   });
@@ -3939,5 +4148,56 @@ io.on('connection', (socket) => {
 app.get('/health', (_req, res) => res.json({ status: 'ok', posts: posts.length, users: usersByUsername.size }));
 
 server.listen(PORT, () => {
+  // Startup Auto-Cleanup: remove existing abusive posts/comments & rename fake "Admin" names to "namechange"
+  try {
+    let removedPosts = 0;
+    let removedComments = 0;
+    let renamedCount = 0;
+    const cleanedPosts = [];
+    for (const p of posts) {
+      if (!p) continue;
+      const isSeed = /^mk10\d{2}$/.test(String(p.id || ''));
+      if (!p.isAdminPost && !isSeed && needsManualReview(`${p.title || ''} ${p.body || ''}`)) {
+        removedPosts += 1;
+        continue;
+      }
+      if (!p.isAdminPost && isReservedAdminName(p.authorTag)) {
+        p.authorTag = 'namechange';
+        renamedCount += 1;
+      }
+      if (Array.isArray(p.comments)) {
+        const beforeLen = p.comments.length;
+        p.comments = p.comments.filter((c) => {
+          if (!c) return false;
+          if (!c.isAdminComment && needsManualReview(c.body || '')) return false;
+          if (!c.isAdminComment && isReservedAdminName(c.authorTag)) {
+            c.authorTag = 'namechange';
+            renamedCount += 1;
+          }
+          return true;
+        });
+        removedComments += (beforeLen - p.comments.length);
+      }
+      cleanedPosts.push(p);
+    }
+    if (removedPosts > 0 || removedComments > 0 || renamedCount > 0) {
+      posts = cleanedPosts;
+      savePostsToDisk(true);
+    }
+    let usersChanged = false;
+    for (const u of usersByUsername.values()) {
+      if (u && (isReservedAdminName(u.displayName) || isReservedAdminName(u.username))) {
+        if (u.displayName !== 'namechange') {
+          u.displayName = 'namechange';
+          renamedCount += 1;
+          usersChanged = true;
+        }
+      }
+    }
+    if (usersChanged) saveUsersToDisk(true);
+    if (removedPosts || removedComments || renamedCount) {
+      console.log(`[Startup Cleanup] Removed ${removedPosts} abusive posts, ${removedComments} abusive comments, renamed ${renamedCount} fake-admin names.`);
+    }
+  } catch {}
   console.log(`${SITE_NAME} server listening on ${PORT}`);
 });

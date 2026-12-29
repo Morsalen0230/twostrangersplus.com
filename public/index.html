@@ -99,7 +99,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=56" />
+  <link rel="stylesheet" href="/styles.css?v=57" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -752,9 +752,9 @@
           </div>
           <textarea id="postBodyInput" class="textarea-input theme-paper" rows="5" maxlength="1200" minlength="15" required placeholder="নাম গোপন রেখে নির্ভয়ে আপনার মনের কথা লিখুন..."></textarea>
         </div>
-        <div class="field-group">
+        <div class="field-group hidden" id="postAuthorFieldGroup">
           <label class="field-label" for="postAuthorInput" data-i18n="lblAlias">আপনার নাম (খালি রাখলে "নামহীন" দেখাবে)</label>
-          <input type="text" id="postAuthorInput" class="text-input" maxlength="32" placeholder="নিজের নাম লিখুন অথবা খালি রাখুন..." />
+          <input type="text" id="postAuthorInput" class="text-input" maxlength="32" placeholder="নামহীন" readonly />
           <span id="postAuthorHint" class="safety-note hidden">লগইন করা থাকায় আপনার একাউন্টের নাম অটো যুক্ত হবে (পরিবর্তন করা যাবে না)।</span>
         </div>
         <p id="writeErrorMsg" class="error-msg hidden"></p>
@@ -997,6 +997,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=56"></script>
+  <script defer src="/app.js?v=57"></script>
 </body>
 </html>
