@@ -1238,7 +1238,7 @@ const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|21\s*\+|dirty\s*(?:chat|talk|fun|mind|min
 const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
 const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
 
-const AUTO_HOLD_BANGLA_STEM_RE = /(চুদা|চুদি|চোদা|চোদি|চুদে|চোদনা|চোদন|চুদ|চোদ|মাদারচোদ|বাইনচোদ|বোকাচোদা|মাগি|মাগী|খানকি|খানকী|ভোদা|ভুদা|গুদের|গুদ|বাঁড়া|বাড়া|বালের|ধোন|রান্ডি|রাণ্ডি|বেশ্যা|সাওয়া|শাওয়া|শালার|হারামি|হারামজাদা|কুত্তার|শুয়োর|শুওর|হিজলা|হিজড়া|হিলাই|হিলাও|পর্ণ|সেক্স|ন্যুড|পুটকি|দুদু|গোপনাঙ্গ|সুডোল|যৌনাঙ্গ|পুরুষাঙ্গ|স্তন)/;
+const AUTO_HOLD_BANGLA_STEM_RE = /(চুদা|চুদি|চোদা|চোদি|চুদে|চোদনা|চোদন|চুদ|চোদ|চূদ|ঠাপা|ঠাপি|ঠাপ|মাদারচোদ|বাইনচোদ|বোকাচোদা|মাগি|মাগী|খানকি|খানকী|ভোদা|ভুদা|গুদের|গুদ|বাঁড়া|বাড়া|বালের|ধোন|রান্ডি|রাণ্ডি|বেশ্যা|সাওয়া|শাওয়া|শালার|হারামি|হারামজাদা|কুত্তার|শুয়োর|শুওর|হিজলা|হিজড়া|হিলাই|হিলাও|পর্ণ|সেক্স|ন্যুড|পুটকি|দুদু|গোপনাঙ্গ|সুডোল|যৌনাঙ্গ|পুরুষাঙ্গ|স্তন)/;
 const AUTO_HOLD_BANGLISH_STEM_RE = /(chuda|chudi|choda|chodi|chude|chodna|madarchod|maderchod|bainchod|behenchod|bokachoda|bokaachoda|khanki|khanky|bhoda|voda|buda|guder|baler|randi|beshya|harami|haramjada|kuttar|shuor|hijla|hijra|hilai|hilao|putki|bhosdike|chutiya|lauda|gaand|randwa|apu\s*need|come\s*to\s*inb?o?x|\binbx\b)/i;
 // Hybrid Bangla+Latin evasion (e.g. "চুdi", "চোda", "মাgi", "খানki", "ভোda")
 const AUTO_HOLD_HYBRID_RE = /(চু\s*d|চো\s*d|চ\s*u\s*d|মা\s*g\s*i|খা\s*n\s*k|ভো\s*d|ভু\s*d|গু\s*d|বাঁ\s*r|রা\s*n\s*d|বে\s*s\s*h|chu\s*দ|cho\s*দ|ma\s*গি|khan\s*কি|vo\s*দা)/i;
