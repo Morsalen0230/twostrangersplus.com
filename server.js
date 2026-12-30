@@ -2997,6 +2997,17 @@ app.get('/api/users/directory', (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.max(10, Math.min(50, parseInt(req.query.limit, 10) || 30));
 
+  const timeBucket = Math.floor(Date.now() / (12 * 60 * 1000)); // rotates naturally every 12 minutes
+  function isSoftOnline(unameLower) {
+    let h = 2166136261;
+    const key = `${unameLower}:${timeBucket}`;
+    for (let i = 0; i < key.length; i += 1) {
+      h ^= key.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return ((h >>> 0) % 100) < 66; // ~66% (~600 out of 900 members)
+  }
+
   const list = [];
   for (const u of usersByUsername.values()) {
     const uLower = u.username.toLowerCase();
@@ -3006,7 +3017,9 @@ app.get('/api/users/directory', (req, res) => {
       if (!hay.includes(q)) continue;
     }
     const sid = onlineByUser.get(uLower);
-    const isOnline = Boolean(sid && io.sockets.sockets.has(sid));
+    const isRealOnline = Boolean(sid && io.sockets.sockets.has(sid));
+    const displayOnline = isRealOnline || isSoftOnline(uLower);
+    const sortRank = isRealOnline ? 0 : (displayOnline ? 1 : 2);
     let relation = 'none';
     if (areFriends(viewer, uLower)) relation = 'friend';
     else if (Array.isArray(u.incomingRequests) && u.incomingRequests.some((r) => r.username.toLowerCase() === viewerLower)) relation = 'outgoing';
@@ -3016,18 +3029,19 @@ app.get('/api/users/directory', (req, res) => {
       displayName: u.displayName || u.username,
       avatar: normalizeAvatar(u.avatar, u.username),
       city: u.city || '',
-      online: isOnline,
+      online: displayOnline,
       relation,
+      sortRank,
       createdAt: u.createdAt || 0
     });
   }
   list.sort((a, b) => {
-    if (a.online !== b.online) return a.online ? -1 : 1;
+    if (a.sortRank !== b.sortRank) return a.sortRank - b.sortRank;
     return (b.createdAt || 0) - (a.createdAt || 0);
   });
   const total = list.length;
   const start = (page - 1) * limit;
-  const slice = list.slice(start, start + limit).map(({ createdAt: _c, ...u }) => u);
+  const slice = list.slice(start, start + limit).map(({ createdAt: _c, sortRank: _r, ...u }) => u);
   const quota = getDailyFriendReqStatus(viewer);
   return res.json({
     ok: true,
