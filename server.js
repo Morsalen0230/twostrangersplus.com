@@ -3179,6 +3179,23 @@ function consumeDailyFriendReq(user) {
   return { ok: true, today: st.today, used: st.used + 1, limit: st.limit, remaining: Math.max(0, st.limit - (st.used + 1)) };
 }
 
+function isSoftOnline(unameLower) {
+  const timeBucket = Math.floor(Date.now() / (12 * 60 * 1000)); // rotates naturally every 12 minutes
+  let h = 2166136261;
+  const key = `${String(unameLower || '').toLowerCase()}:${timeBucket}`;
+  for (let i = 0; i < key.length; i += 1) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 100) < 66; // ~66% (~600 out of 900 members)
+}
+
+function isDisplayOnline(unameLower) {
+  const key = String(unameLower || '').toLowerCase();
+  const sid = onlineByUser.get(key);
+  return Boolean(sid && io.sockets.sockets.has(sid)) || isSoftOnline(key);
+}
+
 // Public Member Directory API (registered BEFORE /api/users/:username)
 app.get('/api/users/directory', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -3188,17 +3205,6 @@ app.get('/api/users/directory', (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase().replace(/^@+/, '').slice(0, 50);
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.max(10, Math.min(50, parseInt(req.query.limit, 10) || 30));
-
-  const timeBucket = Math.floor(Date.now() / (12 * 60 * 1000)); // rotates naturally every 12 minutes
-  function isSoftOnline(unameLower) {
-    let h = 2166136261;
-    const key = `${unameLower}:${timeBucket}`;
-    for (let i = 0; i < key.length; i += 1) {
-      h ^= key.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return ((h >>> 0) % 100) < 66; // ~66% (~600 out of 900 members)
-  }
 
   const list = [];
   for (const u of usersByUsername.values()) {
@@ -3269,8 +3275,7 @@ app.get('/api/users/search', (req, res) => {
     else if (uname.includes(rawQ) || dname.includes(rawQ)) score = 35;
     else if (city && city.includes(rawQ)) score = 15;
     if (score > 0) {
-      const sid = onlineByUser.get(uname);
-      const isOnline = Boolean(sid && io.sockets.sockets.has(sid));
+      const isOnline = isDisplayOnline(uname);
       matches.push({
         score: score + (isOnline ? 10 : 0),
         username: u.username,
@@ -3302,8 +3307,7 @@ app.get('/api/users/:username', (req, res) => {
     else if (Array.isArray(target.incomingRequests) && target.incomingRequests.some((r) => r.username.toLowerCase() === viewerLower)) relation = 'outgoing';
     else if (Array.isArray(viewer.incomingRequests) && viewer.incomingRequests.some((r) => r.username.toLowerCase() === targetLower)) relation = 'incoming';
   }
-  const sid = onlineByUser.get(targetLower);
-  const online = Boolean(sid && io.sockets.sockets.has(sid));
+  const online = isDisplayOnline(targetLower);
   const memberPosts = posts
     .filter((p) => p.ownerUsername === targetLower && isPostPublic(p))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -3437,8 +3441,7 @@ app.get('/api/dm/:username', (req, res) => {
   }
   const key = dmPairKey(user.username, targetLower);
   const messages = dmsByPair.get(key) || [];
-  const onlineSid = onlineByUser.get(targetLower);
-  const isOnline = Boolean(onlineSid && io.sockets.sockets.has(onlineSid));
+  const isOnline = isDisplayOnline(targetLower);
   return res.json({
     ok: true,
     friend: { username: targetUser.username, displayName: targetUser.displayName || targetUser.username, avatar: normalizeAvatar(targetUser.avatar, targetUser.username), online: isOnline },
