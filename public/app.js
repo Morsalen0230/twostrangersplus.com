@@ -13,20 +13,233 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '59';
-  const CLIENT_DEV_ID = (() => {
+  const CLIENT_APP_VERSION = '62';
+  function fnv1aHex(str, seed = 0x811c9dc5) {
+    let h = seed >>> 0;
+    for (let i = 0; i < str.length; i += 1) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  }
+  const CLIENT_HW_FP = (() => {
+    try {
+      const parts = [
+        navigator.platform || '',
+        String(navigator.hardwareConcurrency || 0),
+        String(navigator.deviceMemory || 0),
+        String(navigator.maxTouchPoints || 0),
+        `${screen.width}x${screen.height}x${screen.colorDepth}@${Math.round((window.devicePixelRatio || 1) * 100)}`,
+        (Intl.DateTimeFormat && Intl.DateTimeFormat().resolvedOptions().timeZone) || '',
+        (navigator.languages && navigator.languages.join(',')) || navigator.language || ''
+      ];
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = 180; cv.height = 36;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillStyle = '#f60';
+          ctx.fillRect(10, 2, 62, 20);
+          ctx.fillStyle = '#069';
+          ctx.font = '15px Arial';
+          ctx.fillText('TS+BD#2026!', 4, 22);
+          ctx.fillStyle = 'rgba(102,204,0,0.7)';
+          ctx.fillText('মনেরকথা', 84, 24);
+          parts.push(fnv1aHex(cv.toDataURL()));
+        }
+      } catch {}
+      try {
+        const glCv = document.createElement('canvas');
+        const gl = glCv.getContext('webgl') || glCv.getContext('experimental-webgl');
+        if (gl) {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          if (dbg) {
+            parts.push(String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || ''));
+            parts.push(String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || ''));
+          }
+        }
+      } catch {}
+      const raw = parts.join('|');
+      const fp = `${fnv1aHex(raw, 0x811c9dc5)}${fnv1aHex(raw, 0x9e3779b9)}`;
+      try { document.cookie = `mk_hw_fp=${fp}; Path=/; Max-Age=315360000; SameSite=Lax`; } catch {}
+      return fp;
+    } catch {
+      return '0000000000000000';
+    }
+  })();
+
+  let CLIENT_DEV_ID = (() => {
     const KEY = 'mk_dev_id';
     let id = '';
     try { id = localStorage.getItem(KEY) || ''; } catch {}
+    if (!id) {
+      try { id = sessionStorage.getItem(KEY) || ''; } catch {}
+    }
     if (!id) {
       const m = document.cookie.match(/(?:^|;\s*)mk_dev_id=([a-zA-Z0-9_-]{8,48})/);
       if (m) id = m[1];
     }
     if (!id) id = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     try { localStorage.setItem(KEY, id); } catch {}
-    try { document.cookie = `mk_dev_id=${id}; Path=/; Max-Age=31536000; SameSite=Lax`; } catch {}
+    try { sessionStorage.setItem(KEY, id); } catch {}
+    try { document.cookie = `mk_dev_id=${id}; Path=/; Max-Age=315360000; SameSite=Lax`; } catch {}
     return id;
   })();
+
+  function clearClientBanLock() {
+    try { localStorage.removeItem('mk_ban_lock'); } catch {}
+    try { sessionStorage.removeItem('mk_ban_lock'); } catch {}
+    try { document.cookie = 'mk_ban_lock=; Path=/; Max-Age=0; SameSite=Lax'; } catch {}
+    try {
+      if ('caches' in window) {
+        caches.open('mk_sec_v1').then((c) => c.put('/__mk_sec', new Response(JSON.stringify({ devId: CLIENT_DEV_ID, ban: '' })))).catch(() => {});
+      }
+    } catch {}
+    try {
+      if ('indexedDB' in window) {
+        const req = indexedDB.open('mk_sec_db', 1);
+        req.onsuccess = () => {
+          try {
+            const tx = req.result.transaction('kv', 'readwrite');
+            tx.objectStore('kv').put({ devId: CLIENT_DEV_ID, ban: '' }, 'sec');
+          } catch {}
+        };
+      }
+    } catch {}
+  }
+
+  function lockDeviceScreen(untilVal, groupId = '') {
+    const until = Number(untilVal) || 0;
+    const isPerm = until === 0;
+    const remMin = isPerm ? 0 : Math.max(1, Math.ceil((until - Date.now()) / 60000));
+    const durLbl = isPerm
+      ? 'স্থায়ীভাবে (Permanent Device Ban)'
+      : (remMin >= 60 ? `আরও প্রায় ${Math.ceil(remMin / 60)} ঘণ্টা` : `আরও ${remMin} মিনিট`);
+    const gid = String(groupId || 'bg');
+    const lockRaw = `${gid}|${isPerm ? 'perm' : until}`;
+    try { localStorage.setItem('mk_ban_lock', lockRaw); } catch {}
+    try { sessionStorage.setItem('mk_ban_lock', lockRaw); } catch {}
+    try {
+      const maxAge = isPerm ? 315360000 : Math.max(60, Math.ceil((until - Date.now()) / 1000));
+      document.cookie = `mk_ban_lock=${lockRaw}; Path=/; Max-Age=${maxAge}; SameSite=Lax`;
+    } catch {}
+    try {
+      if ('caches' in window) {
+        caches.open('mk_sec_v1').then((c) => c.put('/__mk_sec', new Response(JSON.stringify({ devId: CLIENT_DEV_ID, ban: lockRaw })))).catch(() => {});
+      }
+    } catch {}
+    try {
+      if ('indexedDB' in window) {
+        const req = indexedDB.open('mk_sec_db', 1);
+        req.onupgradeneeded = () => { try { req.result.createObjectStore('kv'); } catch {} };
+        req.onsuccess = () => {
+          try {
+            const tx = req.result.transaction('kv', 'readwrite');
+            tx.objectStore('kv').put({ devId: CLIENT_DEV_ID, ban: lockRaw }, 'sec');
+          } catch {}
+        };
+      }
+    } catch {}
+    try { if (typeof socket !== 'undefined' && socket) socket.disconnect(); } catch {}
+    document.body.innerHTML = `<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090b;color:#f8fafc;font-family:system-ui,sans-serif;padding:24px;text-align:center;"><div style="max-width:430px;background:#18181b;border:1px solid #3f3f46;border-radius:18px;padding:30px 24px;box-shadow:0 20px 50px rgba(0,0,0,.6);"><div style="font-size:2.4rem;margin-bottom:10px;">🚫</div><h1 style="margin:0 0 10px;font-size:1.28rem;color:#f87171;">এই ডিভাইস থেকে ওয়েবসাইটে প্রবেশ নিষিদ্ধ</h1><p style="margin:0 0 12px;color:#d4d4d8;font-size:0.94rem;line-height:1.6;">কমিউনিটি গাইডলাইন ভঙ্গের কারণে আপনার ডিভাইসটি ব্লক করা হয়েছে। এই সময়ে আপনি ওয়েবসাইটে প্রবেশ বা নতুন একাউন্ট খুলতে পারবেন না।</p><span style="display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(239,68,68,.16);color:#fca5a5;font-size:0.82rem;font-weight:700;">মেয়াদ: ${durLbl}</span></div></div>`;
+  }
+
+  // Resurrect deviceId & active ban lock from localStorage / cookie / CacheStorage / IndexedDB
+  (function syncPersistentDeviceSecurity() {
+    const checkBanRaw = (raw) => {
+      if (!raw) return false;
+      let gid = '';
+      let val = raw;
+      if (raw.includes('|')) {
+        const parts = raw.split('|');
+        gid = parts[0] || '';
+        val = parts[1] || '';
+      }
+      if (val === 'perm' || val === '0') { lockDeviceScreen(0, gid); return true; }
+      const ts = Number(val);
+      if (Number.isFinite(ts) && ts > Date.now()) { lockDeviceScreen(ts, gid); return true; }
+      return false;
+    };
+    let lsBan = '';
+    try { lsBan = localStorage.getItem('mk_ban_lock') || ''; } catch {}
+    if (!lsBan) {
+      const cm = document.cookie.match(/(?:^|;\s*)mk_ban_lock=([^;]+)/);
+      if (cm) lsBan = cm[1];
+    }
+    if (checkBanRaw(lsBan)) return;
+
+    const adoptSec = (obj) => {
+      if (!obj || typeof obj !== 'object') return;
+      if (obj.devId && /^[a-zA-Z0-9_-]{8,48}$/.test(obj.devId) && obj.devId !== CLIENT_DEV_ID) {
+        CLIENT_DEV_ID = obj.devId;
+        try { localStorage.setItem('mk_dev_id', CLIENT_DEV_ID); } catch {}
+        try { document.cookie = `mk_dev_id=${CLIENT_DEV_ID}; Path=/; Max-Age=315360000; SameSite=Lax`; } catch {}
+      }
+      if (obj.ban) checkBanRaw(obj.ban);
+    };
+
+    try {
+      if ('caches' in window) {
+        caches.open('mk_sec_v1').then((c) => c.match('/__mk_sec').then((r) => {
+          if (r) return r.json().then(adoptSec);
+          return c.put('/__mk_sec', new Response(JSON.stringify({ devId: CLIENT_DEV_ID, ban: '' })));
+        })).catch(() => {});
+      }
+    } catch {}
+    try {
+      if ('indexedDB' in window) {
+        const req = indexedDB.open('mk_sec_db', 1);
+        req.onupgradeneeded = () => { try { req.result.createObjectStore('kv'); } catch {} };
+        req.onsuccess = () => {
+          try {
+            const db = req.result;
+            const g = db.transaction('kv', 'readonly').objectStore('kv').get('sec');
+            g.onsuccess = () => {
+              if (g.result) adoptSec(g.result);
+              else {
+                const w = db.transaction('kv', 'readwrite');
+                w.objectStore('kv').put({ devId: CLIENT_DEV_ID, ban: '' }, 'sec');
+              }
+            };
+          } catch {}
+        };
+      }
+    } catch {}
+  })();
+
+  // Automatically attach X-Device-Id & X-Hw-Fp to every same-origin API call and enforce instant ban screen
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function patchedFetch(input, init) {
+    let urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    const isLocalApi = urlStr.startsWith('/api/') || urlStr.startsWith(`${location.origin}/api/`);
+    let nextInit = init;
+    if (isLocalApi) {
+      nextInit = Object.assign({}, init);
+      const hdrs = new Headers((init && init.headers) || {});
+      hdrs.set('X-Device-Id', CLIENT_DEV_ID);
+      hdrs.set('X-Hw-Fp', CLIENT_HW_FP);
+      nextInit.headers = hdrs;
+    }
+    const resp = await origFetch(input, nextInit);
+    if (isLocalApi && resp.status === 403) {
+      try {
+        const cloned = resp.clone();
+        const d = await cloned.json();
+        if (d && d.code === 'DEVICE_BANNED') lockDeviceScreen(d.until, d.groupId || '');
+      } catch {}
+    }
+    return resp;
+  };
+  // Immediate front-door hardware/device verification (catches Incognito+VPN within ~40ms, and auto-releases if Admin clicked Unban)
+  window.fetch('/api/sec/check', { cache: 'no-store' }).then((r) => {
+    if (r && r.ok) {
+      let hadLock = false;
+      try { hadLock = Boolean(localStorage.getItem('mk_ban_lock')); } catch {}
+      clearClientBanLock();
+      if (hadLock) location.reload();
+    }
+  }).catch(() => {});
   let pendingVersionReload = false;
   function canReloadSafelyNow() {
     try {
@@ -135,10 +348,12 @@
       statPosts: 'পোস্ট',
       statFriends: 'বন্ধু',
       statSupport: 'রিঅ্যাকশন',
+      ptabInbox: 'ইনবক্স',
       ptabFriends: 'বন্ধু',
       ptabMembers: 'বন্ধুরা',
       ptabPosts: 'পোস্ট',
       ptabSettings: 'সেটিংস',
+      noInboxYet: 'এখনো কোনো বন্ধুর সাথে ইনবক্স চ্যাট নেই—আপনার বন্ধুদের মেসেজ দিন অথবা ১-অন-১ চ্যাট থেকে বন্ধু বানালেই এখানে চলে আসবে!',
       noMyPosts: 'আপনি এখনো লগইন অবস্থায় কোনো পোস্ট করেননি।',
       editProfileTitle: 'প্রোফাইল তথ্য',
       saveProfileBtn: 'প্রোফাইল সেভ করুন',
@@ -228,10 +443,12 @@
       statPosts: 'Posts',
       statFriends: 'Friends',
       statSupport: 'Reactions',
+      ptabInbox: 'Inbox',
       ptabFriends: 'Friends',
       ptabMembers: 'Members',
       ptabPosts: 'My Posts',
       ptabSettings: 'Settings',
+      noInboxYet: 'No conversations yet — tap "Message" on any member profile to start chatting!',
       noMyPosts: 'You have not posted while signed in yet.',
       editProfileTitle: 'Profile Info',
       saveProfileBtn: 'Save Profile',
@@ -279,7 +496,9 @@
   let authMode = 'login';
   let regAvatar = 'boy';
   let editProfileAvatar = 'boy';
-  let activeProfileTab = 'friends';
+  let activeProfileTab = 'inbox';
+  let dmInboxThreads = [];
+  let dmInboxUnreadTotal = 0;
   let myPostsCache = [];
   let myPostsTotalSupport = 0;
   let pendingUnfriendUser = null;
@@ -498,6 +717,7 @@
     friendsGateLoginBtn: $('friendsGateLoginBtn'),
     friendsMemberBox: $('friendsMemberBox'),
     profileAvatar: $('profileAvatar'),
+    profileHeadCover: $('profileHeadCover'),
     profileDisplayName: $('profileDisplayName'),
     friendsProfileSub: $('friendsProfileSub'),
     profileMeta: $('profileMeta'),
@@ -506,6 +726,11 @@
     profileStatFriends: $('profileStatFriends'),
     profileStatSupport: $('profileStatSupport'),
     quickEditProfileBtn: $('quickEditProfileBtn'),
+    ptabInboxPane: $('ptabInboxPane'),
+    ptabInboxBadge: $('ptabInboxBadge'),
+    inboxSearchInput: $('inboxSearchInput'),
+    inboxListBox: $('inboxListBox'),
+    inboxEmptyBox: $('inboxEmptyBox'),
     ptabFriendsPane: $('ptabFriendsPane'),
     ptabMembersPane: $('ptabMembersPane'),
     membersSearchInput: $('membersSearchInput'),
@@ -525,6 +750,11 @@
     uploadAvatarLbl: $('uploadAvatarLbl'),
     profileAvatarFile: $('profileAvatarFile'),
     avatarUploadMeta: $('avatarUploadMeta'),
+    settingsCoverPreview: $('settingsCoverPreview'),
+    uploadCoverBtn: $('uploadCoverBtn'),
+    clearCoverBtn: $('clearCoverBtn'),
+    profileCoverFile: $('profileCoverFile'),
+    coverUploadMeta: $('coverUploadMeta'),
     editDisplayName: $('editDisplayName'),
     editCity: $('editCity'),
     editBirthYear: $('editBirthYear'),
@@ -547,6 +777,7 @@
     friendsEmptyBox: $('friendsEmptyBox'),
     publicProfileModal: $('publicProfileModal'),
     closePubProfBtn: $('closePubProfBtn'),
+    pubProfBanner: $('pubProfBanner'),
     pubProfAvatar: $('pubProfAvatar'),
     pubProfName: $('pubProfName'),
     pubProfHandle: $('pubProfHandle'),
@@ -556,6 +787,12 @@
     pubProfFriends: $('pubProfFriends'),
     pubProfMsgBtn: $('pubProfMsgBtn'),
     pubProfActionBtn: $('pubProfActionBtn'),
+    pubProfBlockBtn: $('pubProfBlockBtn'),
+    pubProfBlockMenu: $('pubProfBlockMenu'),
+    pubProfBlkMsgBtn: $('pubProfBlkMsgBtn'),
+    pubProfBlkFullBtn: $('pubProfBlkFullBtn'),
+    blockedUsersCard: $('blockedUsersCard'),
+    blockedUsersList: $('blockedUsersList'),
     pubProfPostsWrap: $('pubProfPostsWrap'),
     pubProfPostsHead: $('pubProfPostsHead'),
     pubProfPostsList: $('pubProfPostsList'),
@@ -589,6 +826,7 @@
     detailTime: $('detailTime'),
     detailReactions: $('detailReactions'),
     detailCommentCount: $('detailCommentCount'),
+    commentSortSelect: $('commentSortSelect'),
     commentForm: $('commentForm'),
     replyIndicatorBar: $('replyIndicatorBar'),
     replyIndicatorText: $('replyIndicatorText'),
@@ -710,8 +948,11 @@
       .some((m) => m && !m.classList.contains('hidden'));
     document.body.classList.toggle('modal-open', anyOpen);
   }
+  let modalStackZ = 78;
   function showModal(m) {
     if (m) {
+      modalStackZ += 1;
+      m.style.zIndex = String(modalStackZ);
       m.classList.remove('hidden');
       const b = m.querySelector('.modal-body');
       if (b) b.scrollTop = 0;
@@ -758,6 +999,7 @@
     });
     if (view === 'friends' && currentUser) {
       if (socket.connected) socket.emit('check_friends_online', { usernames: (currentUser.friends || []).map((f) => f.username) });
+      loadDmInbox();
       loadMyPosts();
     }
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1130,6 +1372,7 @@
     if (el.emptyState) el.emptyState.classList.add('hidden');
     loadedPosts.forEach((p) => {
       if (hiddenPostsSet.has(p.id)) return;
+      if (isAuthorBlocked(p.authorUsername || p.ownerUsername)) return;
       const card = createPostCard(p);
       el.feedGrid.appendChild(card);
       if (postViewObserver) postViewObserver.observe(card);
@@ -1180,6 +1423,7 @@
       limit: '12'
     });
     const fetchHeaders = {};
+    if (authToken) fetchHeaders.Authorization = `Bearer ${authToken}`;
     if (activeTab === 'trending' || activeTab === 'advice') {
       params.set('seed', String(sessionFeedSeed));
       if (feedSnapshotSeen.length) fetchHeaders['X-Seen-Posts'] = feedSnapshotSeen.join(',');
@@ -1527,9 +1771,22 @@
             topLevel.push(c);
           }
         });
+        const sortMode = (el.commentSortSelect && el.commentSortSelect.value) || 'newest';
+        if (sortMode === 'newest') {
+          topLevel.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        } else if (sortMode === 'relevant') {
+          const scoreCmt = (c) => {
+            const reps = (repliesByParent.get(c.id) || []).length;
+            return ((Number(c.likes) || 0) * 2) + (reps * 3) - (Number(c.dislikes) || 0);
+          };
+          topLevel.sort((a, b) => (scoreCmt(b) - scoreCmt(a)) || ((b.createdAt || 0) - (a.createdAt || 0)));
+        } else {
+          topLevel.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        }
         topLevel.forEach((c) => {
           const thread = document.createElement('div');
           thread.className = 'comment-thread';
+          thread.dataset.threadId = c.id;
           thread.appendChild(buildCommentNode(c));
           const reps = repliesByParent.get(c.id) || [];
           if (reps.length) {
@@ -1544,6 +1801,48 @@
     }
   }
 
+  if (el.commentSortSelect) {
+    el.commentSortSelect.addEventListener('change', () => {
+      if (activeDetailPost) renderDetailModal(activeDetailPost, false);
+    });
+  }
+
+  // Surgically append a single new comment node WITHOUT clearing el.commentsList (preserves open inline reply inputs & typing!)
+  function appendLiveCommentToDetailModal(comment, nextCount) {
+    if (!comment || !el.commentsList) return;
+    if (el.detailCommentCount && typeof nextCount === 'number') {
+      el.detailCommentCount.textContent = String(nextCount);
+    }
+    if (el.commentsList.querySelector(`.comment-item[data-comment-id="${CSS.escape(comment.id)}"]`)) return;
+    // Remove placeholder "no comments yet" paragraph if present
+    Array.from(el.commentsList.children).forEach((ch) => {
+      if (ch.tagName === 'P') ch.remove();
+    });
+    if (comment.parentId) {
+      const parentThread = el.commentsList.querySelector(`.comment-thread[data-thread-id="${CSS.escape(comment.parentId)}"]`);
+      if (parentThread) {
+        let repWrap = parentThread.querySelector('.comment-replies');
+        if (!repWrap) {
+          repWrap = document.createElement('div');
+          repWrap.className = 'comment-replies';
+          parentThread.appendChild(repWrap);
+        }
+        repWrap.appendChild(buildCommentNode(comment));
+        return;
+      }
+    }
+    const thread = document.createElement('div');
+    thread.className = 'comment-thread';
+    thread.dataset.threadId = comment.id;
+    thread.appendChild(buildCommentNode(comment));
+    const sortMode = (el.commentSortSelect && el.commentSortSelect.value) || 'newest';
+    if (sortMode === 'newest' && el.commentsList.firstChild) {
+      el.commentsList.insertBefore(thread, el.commentsList.firstChild);
+    } else {
+      el.commentsList.appendChild(thread);
+    }
+  }
+
   async function openPostDetail(id) {
     clearReplyTarget();
     if (el.commentErrorMsg) el.commentErrorMsg.classList.add('hidden');
@@ -1555,7 +1854,10 @@
       try { history.replaceState(null, '', `/post/${encodeURIComponent(id)}`); } catch {}
     }
     try {
-      const res = await fetch(`/api/posts/${encodeURIComponent(id)}`, { cache: 'no-store' });
+      const res = await fetch(`/api/posts/${encodeURIComponent(id)}`, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        cache: 'no-store'
+      });
       const data = await res.json();
       if (!res.ok || !data.ok) return;
       if (preview) {
@@ -1926,7 +2228,7 @@
   // ============================================================
   const socket = io({
     autoConnect: false,
-    auth: { deviceId: CLIENT_DEV_ID },
+    auth: { deviceId: CLIENT_DEV_ID, hwFp: CLIENT_HW_FP },
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,
@@ -1951,15 +2253,100 @@
     if (!socket.connected) socket.connect();
   });
 
+  function updateInboxBadges(totalUnread) {
+    dmInboxUnreadTotal = Math.max(0, Number(totalUnread) || 0);
+    if (el.ptabInboxBadge) {
+      el.ptabInboxBadge.textContent = dmInboxUnreadTotal > 99 ? '99+' : String(dmInboxUnreadTotal);
+      el.ptabInboxBadge.classList.toggle('hidden', dmInboxUnreadTotal === 0);
+    }
+    if (el.navFriendsCount && currentUser) {
+      const reqCount = (currentUser.incomingRequests || []).length;
+      const fCount = (currentUser.friends || []).length;
+      const urgent = dmInboxUnreadTotal + reqCount;
+      const badgeTotal = urgent > 0 ? urgent : fCount;
+      el.navFriendsCount.textContent = String(badgeTotal);
+      el.navFriendsCount.classList.toggle('hidden', badgeTotal === 0);
+    }
+  }
+
+  function renderDmInbox() {
+    if (!el.inboxListBox) return;
+    el.inboxListBox.innerHTML = '';
+    const q = el.inboxSearchInput ? el.inboxSearchInput.value.trim().toLowerCase().replace(/^@+/, '') : '';
+    const filtered = q
+      ? dmInboxThreads.filter((th) => `${th.displayName} ${th.username} ${th.lastText}`.toLowerCase().includes(q))
+      : dmInboxThreads;
+    if (!filtered.length) {
+      if (el.inboxEmptyBox) el.inboxEmptyBox.classList.remove('hidden');
+      return;
+    }
+    if (el.inboxEmptyBox) el.inboxEmptyBox.classList.add('hidden');
+    filtered.forEach((th) => {
+      const unread = Number(th.unreadCount) || 0;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `inbox-row${unread > 0 ? ' is-unread' : ''}`;
+      const prefix = th.lastFromMe ? (lang === 'bn' ? 'আপনি: ' : 'You: ') : '';
+      const snip = `${prefix}${th.lastText || ''}`;
+      btn.innerHTML = `
+        <div class="inbox-av">
+          <div class="inbox-av-clip">${avatarSvg(th.avatar || 'boy')}</div>
+          ${th.online ? '<span class="friend-av-dot" aria-hidden="true"></span>' : ''}
+        </div>
+        <div class="inbox-body">
+          <div class="inbox-top">
+            <span class="inbox-name">${escHtml(th.displayName || th.username)} <span style="font-weight:400;font-size:0.78rem;color:var(--muted);">@${escHtml(th.username)}</span></span>
+            <span class="inbox-time">${escHtml(formatRelativeTime(th.lastTs))}</span>
+          </div>
+          <div class="inbox-bottom">
+            <span class="inbox-preview">${escHtml(snip)}</span>
+            ${unread > 0 ? `<span class="inbox-unread-pill">${unread > 99 ? '99+' : unread}</span>` : ''}
+          </div>
+        </div>`;
+      btn.addEventListener('click', () => {
+        th.unreadCount = 0;
+        updateInboxBadges(dmInboxThreads.reduce((acc, x) => acc + (Number(x.unreadCount) || 0), 0));
+        renderDmInbox();
+        openFriendDm({
+          username: th.username,
+          displayName: th.displayName || th.username,
+          avatar: th.avatar || 'boy'
+        });
+      });
+      el.inboxListBox.appendChild(btn);
+    });
+  }
+
+  async function loadDmInbox() {
+    if (!authToken || !currentUser) return;
+    try {
+      const res = await fetch('/api/dm-inbox', {
+        headers: { Authorization: `Bearer ${authToken}` },
+        cache: 'no-store'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      dmInboxThreads = Array.isArray(data.threads) ? data.threads : [];
+      updateInboxBadges(data.totalUnread || 0);
+      renderDmInbox();
+    } catch {}
+  }
+
+  if (el.inboxSearchInput) {
+    el.inboxSearchInput.addEventListener('input', renderDmInbox);
+  }
+
   function switchProfileTab(tabName) {
-    activeProfileTab = tabName || 'friends';
+    activeProfileTab = tabName || 'inbox';
     document.querySelectorAll('.ptab-btn').forEach((b) => {
       b.classList.toggle('active', b.getAttribute('data-ptab') === activeProfileTab);
     });
+    if (el.ptabInboxPane) el.ptabInboxPane.classList.toggle('hidden', activeProfileTab !== 'inbox');
     if (el.ptabFriendsPane) el.ptabFriendsPane.classList.toggle('hidden', activeProfileTab !== 'friends');
     if (el.ptabMembersPane) el.ptabMembersPane.classList.toggle('hidden', activeProfileTab !== 'members');
     if (el.ptabPostsPane) el.ptabPostsPane.classList.toggle('hidden', activeProfileTab !== 'posts');
     if (el.ptabSettingsPane) el.ptabSettingsPane.classList.toggle('hidden', activeProfileTab !== 'settings');
+    if (activeProfileTab === 'inbox' && currentUser) loadDmInbox();
     if (activeProfileTab === 'posts' && currentUser) loadMyPosts();
     if (activeProfileTab === 'members' && currentUser) loadMembersDirectory(true);
   }
@@ -2224,6 +2611,10 @@
       if (el.userChipAvatar) el.userChipAvatar.innerHTML = avatarSvg(currentUser.avatar);
       if (el.userChipName) el.userChipName.textContent = currentUser.displayName || currentUser.username;
       if (el.profileAvatar) el.profileAvatar.innerHTML = avatarSvg(currentUser.avatar);
+      const myCov = currentUser.cover && String(currentUser.cover).startsWith('/avatars/') ? `url("${currentUser.cover}")` : '';
+      if (el.profileHeadCover) el.profileHeadCover.style.backgroundImage = myCov;
+      if (el.settingsCoverPreview) el.settingsCoverPreview.style.backgroundImage = myCov;
+      if (el.clearCoverBtn) el.clearCoverBtn.classList.toggle('hidden', !myCov);
       if (el.profileDisplayName) el.profileDisplayName.textContent = currentUser.displayName || currentUser.username;
       if (el.friendsProfileSub) {
         el.friendsProfileSub.textContent = currentUser.email
@@ -2268,6 +2659,8 @@
         });
       }
       renderFriendsList();
+      renderBlockedUsersList();
+      loadDmInbox();
     } else if (el.navFriendsCount) {
       el.navFriendsCount.classList.add('hidden');
     }
@@ -2411,9 +2804,58 @@
 
   let activePubProfile = null;
   let activePubRelation = 'none';
+  let activePubBlockMode = '';
+
+  function isAuthorBlocked(uname) {
+    if (!uname || !currentUser || !Array.isArray(currentUser.blockedUsers)) return false;
+    return currentUser.blockedUsers.includes(String(uname).toLowerCase());
+  }
+
+  function isMsgSenderBlocked(uname) {
+    if (!uname || !currentUser) return false;
+    const low = String(uname).toLowerCase();
+    return (Array.isArray(currentUser.blockedUsers) && currentUser.blockedUsers.includes(low))
+      || (Array.isArray(currentUser.blockedMsgUsers) && currentUser.blockedMsgUsers.includes(low));
+  }
+
+  function renderBlockedUsersList() {
+    if (!el.blockedUsersCard || !el.blockedUsersList) return;
+    const fullList = (currentUser && Array.isArray(currentUser.blockedUsers)) ? currentUser.blockedUsers.map((u) => ({ u, mode: 'full' })) : [];
+    const msgList = (currentUser && Array.isArray(currentUser.blockedMsgUsers)) ? currentUser.blockedMsgUsers.map((u) => ({ u, mode: 'msg' })) : [];
+    const combined = [...fullList, ...msgList];
+    el.blockedUsersCard.classList.toggle('hidden', combined.length === 0);
+    el.blockedUsersList.innerHTML = '';
+    combined.forEach(({ u: uLow, mode }) => {
+      const row = document.createElement('div');
+      row.className = 'friend-row';
+      const lbl = mode === 'msg' ? '🔕 শুধু মেসেজ ব্লক' : '🚫 ফুল ব্লক (পোস্ট + মেসেজ)';
+      row.innerHTML = `
+        <div class="friend-left">
+          <div><div class="friend-name">@${escHtml(uLow)}</div><div class="friend-status">${lbl}</div></div>
+        </div>
+        <button type="button" class="btn-outline sm" data-act="unblk">আনব্লক</button>`;
+      row.querySelector('[data-act="unblk"]').onclick = async () => {
+        try {
+          const r = await fetch(`/api/users/${encodeURIComponent(uLow)}/unblock`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${authToken}` }
+          });
+          const d = await r.json();
+          if (r.ok && d && d.ok && d.user) {
+            currentUser = d.user;
+            renderAuthState();
+            fetchPosts(true);
+            showToast(`@${uLow}-কে আনব্লক করা হয়েছে।`);
+          }
+        } catch {}
+      };
+      el.blockedUsersList.appendChild(row);
+    });
+  }
 
   function closePublicProfile() {
     hideModal(el.publicProfileModal);
+    if (el.pubProfBlockMenu) el.pubProfBlockMenu.classList.add('hidden');
     activePubProfile = null;
   }
   if (el.closePubProfBtn) el.closePubProfBtn.addEventListener('click', closePublicProfile);
@@ -2424,9 +2866,26 @@
   function updatePubProfActionBtn() {
     if (!el.pubProfActionBtn || !activePubProfile) return;
     el.pubProfActionBtn.disabled = false;
+    if (el.pubProfBlockMenu) el.pubProfBlockMenu.classList.add('hidden');
+    if (el.pubProfBlockBtn) {
+      const showBlk = Boolean(authToken && currentUser && activePubRelation !== 'self');
+      el.pubProfBlockBtn.classList.toggle('hidden', !showBlk);
+      if (activePubBlockMode === 'full') {
+        el.pubProfBlockBtn.textContent = lang === 'bn' ? '✓ আনব্লক' : '✓ Unblock';
+      } else if (activePubBlockMode === 'msg') {
+        el.pubProfBlockBtn.textContent = lang === 'bn' ? '🔔 আনব্লক' : '🔔 Unblock';
+      } else {
+        el.pubProfBlockBtn.textContent = lang === 'bn' ? '🚫 ব্লক' : '🚫 Block';
+      }
+    }
     if (el.pubProfMsgBtn) {
-      el.pubProfMsgBtn.classList.toggle('hidden', activePubRelation === 'self');
-      el.pubProfMsgBtn.textContent = lang === 'bn' ? '💬 মেসেজ করুন' : '💬 Message';
+      el.pubProfMsgBtn.classList.toggle('hidden', activePubRelation === 'self' || Boolean(activePubBlockMode));
+      el.pubProfMsgBtn.textContent = lang === 'bn' ? '💬 মেসেজ' : '💬 Message';
+    }
+    if (activePubBlockMode === 'full') {
+      el.pubProfActionBtn.textContent = lang === 'bn' ? 'ফুল ব্লকড' : 'Blocked';
+      el.pubProfActionBtn.disabled = true;
+      return;
     }
     if (activePubRelation === 'self') {
       el.pubProfActionBtn.textContent = lang === 'bn' ? 'আমার প্রোফাইল দেখুন' : 'View My Profile';
@@ -2457,6 +2916,10 @@
       const p = data.profile;
       activePubProfile = p;
       activePubRelation = data.relation || 'none';
+      activePubBlockMode = data.blockMode || '';
+      if (el.pubProfBanner) {
+        el.pubProfBanner.style.backgroundImage = p.cover && String(p.cover).startsWith('/avatars/') ? `url("${p.cover}")` : '';
+      }
       if (el.pubProfAvatar) el.pubProfAvatar.innerHTML = avatarSvg(p.avatar);
       if (el.pubProfName) el.pubProfName.textContent = p.displayName || p.username;
       if (el.pubProfHandle) el.pubProfHandle.textContent = `@${p.username}`;
@@ -2479,20 +2942,27 @@
           el.pubProfPostsHead.textContent = lang === 'bn' ? `পোস্টসমূহ (${mPosts.length})` : `Posts (${mPosts.length})`;
         }
         mPosts.forEach((mp) => {
-          const item = document.createElement('button');
-          item.type = 'button';
-          item.className = 'pub-prof-post-item';
-          const r = mp.reactions || {};
-          const rSum = (r.heart || 0) + (r.hug || 0) + (r.insight || 0) + (r.wow || 0);
+          const item = document.createElement('div');
+          item.className = 'pub-prof-post-card';
           item.innerHTML = `
-            ${mp.title ? `<div class="pub-prof-post-title">${escHtml(mp.title)}</div>` : ''}
-            <div class="pub-prof-post-body">${escHtml(mp.body)}</div>
-            <div class="pub-prof-post-meta">${escHtml(formatRelativeTime(mp.createdAt))} · ❤️ ${rSum} · 💬 ${mp.commentCount || 0}</div>`;
-          item.addEventListener('click', () => {
-            closePublicProfile();
-            switchView('wall');
+            ${mp.title ? `<div class="pub-prof-post-title" style="cursor:pointer;">${escHtml(mp.title)}</div>` : ''}
+            <div class="pub-prof-post-body" style="cursor:pointer;">${escHtml(mp.body)}</div>
+            <div class="pub-prof-post-meta">${escHtml(formatRelativeTime(mp.createdAt))}</div>
+            <div class="pub-prof-post-foot">
+              <div class="pub-prof-react-mount"></div>
+              <button type="button" class="btn-outline sm" data-act="open-cmt" style="height:28px;padding:0 10px;font-size:0.74rem;">💬 কমেন্ট (${mp.commentCount || 0})</button>
+            </div>`;
+          const reactMount = item.querySelector('.pub-prof-react-mount');
+          if (reactMount) reactMount.appendChild(buildReactionsBar(mp));
+          const openPost = () => {
             openPostDetail(mp.id);
-          });
+          };
+          const tEl = item.querySelector('.pub-prof-post-title');
+          const bEl = item.querySelector('.pub-prof-post-body');
+          const cBtn = item.querySelector('[data-act="open-cmt"]');
+          if (tEl) tEl.addEventListener('click', openPost);
+          if (bEl) bEl.addEventListener('click', openPost);
+          if (cBtn) cBtn.addEventListener('click', openPost);
           el.pubProfPostsList.appendChild(item);
         });
       }
@@ -2513,6 +2983,63 @@
       const target = activePubProfile;
       closePublicProfile();
       openFriendDm(target);
+    });
+  }
+
+  async function executeProfileBlock(mode) {
+    if (!activePubProfile || !authToken || !currentUser) return;
+    const targetU = activePubProfile.username;
+    try {
+      const res = await fetch(`/api/users/${encodeURIComponent(targetU)}/block`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ mode })
+      });
+      const data = await res.json();
+      if (res.ok && data && data.ok) {
+        activePubBlockMode = data.blockMode || mode;
+        if (data.user) { currentUser = data.user; renderAuthState(); }
+        if (activePubBlockMode === 'full') {
+          loadedPosts = loadedPosts.filter((p) => String(p.authorUsername || p.ownerUsername || '').toLowerCase() !== targetU.toLowerCase());
+          renderFeed();
+          showToast(`🚫 @${targetU}-কে ফুল ব্লক করা হয়েছে।`);
+          closePublicProfile();
+        } else {
+          updatePubProfActionBtn();
+          showToast(`🔕 @${targetU}-এর শুধু মেসেজ ব্লক করা হয়েছে।`);
+        }
+      }
+    } catch {}
+  }
+
+  if (el.pubProfBlkMsgBtn) el.pubProfBlkMsgBtn.addEventListener('click', () => executeProfileBlock('msg'));
+  if (el.pubProfBlkFullBtn) el.pubProfBlkFullBtn.addEventListener('click', () => executeProfileBlock('full'));
+
+  if (el.pubProfBlockBtn) {
+    el.pubProfBlockBtn.addEventListener('click', async () => {
+      if (!activePubProfile || !authToken || !currentUser) return;
+      if (!activePubBlockMode) {
+        if (el.pubProfBlockMenu) el.pubProfBlockMenu.classList.toggle('hidden');
+        return;
+      }
+      const targetU = activePubProfile.username;
+      el.pubProfBlockBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/users/${encodeURIComponent(targetU)}/unblock`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}` }
+        });
+        const data = await res.json();
+        if (res.ok && data && data.ok) {
+          activePubBlockMode = '';
+          if (data.user) { currentUser = data.user; renderAuthState(); }
+          updatePubProfActionBtn();
+          fetchPosts(true);
+          showToast(`@${targetU}-কে আনব্লক করা হয়েছে।`);
+        }
+      } catch {} finally {
+        el.pubProfBlockBtn.disabled = false;
+      }
     });
   }
 
@@ -2693,49 +3220,72 @@
   let pendingAvatarData = '';
 
   async function compressAvatarUnder100KB(file) {
-    const TARGET_BYTES = 92 * 1024;
-    const url = URL.createObjectURL(file);
+    const TARGET_BYTES = 96 * 1024;
+    let bitmap = null;
+    let objUrl = '';
     try {
-      const img = await new Promise((resolve, reject) => {
-        const i = new Image();
-        i.onload = () => resolve(i);
-        i.onerror = reject;
-        i.src = url;
-      });
+      let source = null;
+      let sw = 1;
+      let sh = 1;
+      if (typeof createImageBitmap === 'function') {
+        try {
+          bitmap = await createImageBitmap(file);
+          source = bitmap;
+          sw = bitmap.width || 1;
+          sh = bitmap.height || 1;
+        } catch {}
+      }
+      if (!source) {
+        objUrl = URL.createObjectURL(file);
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = reject;
+          i.src = objUrl;
+        });
+        source = img;
+        sw = img.naturalWidth || img.width || 1;
+        sh = img.naturalHeight || img.height || 1;
+      }
+
+      const calcBytes = (d) => Math.floor(((d.split(',')[1] || '').length * 3) / 4);
+      const side = Math.min(sw, sh);
+      const sx = Math.floor((sw - side) / 2);
+      const sy = sh > sw ? Math.floor((sh - side) * 0.22) : Math.floor((sh - side) / 2);
+
       const testC = document.createElement('canvas');
       testC.width = 2; testC.height = 2;
       const supportsWebp = testC.toDataURL('image/webp').startsWith('data:image/webp');
-      const mime = supportsWebp ? 'image/webp' : 'image/jpeg';
-      const fmt = supportsWebp ? 'WebP' : 'JPEG';
-      const calcBytes = (d) => Math.floor(((d.split(',')[1] || '').length * 3) / 4);
+      // Try WebP first (if supported), then always fallback to universal JPEG so Android WebViews that ignore WebP quality never fail!
+      const mimesToTry = supportsWebp
+        ? [{ mime: 'image/webp', fmt: 'WebP' }, { mime: 'image/jpeg', fmt: 'JPEG' }]
+        : [{ mime: 'image/jpeg', fmt: 'JPEG' }];
 
-      const sw = img.naturalWidth || 1;
-      const sh = img.naturalHeight || 1;
-      const side = Math.min(sw, sh);
-      const sx = Math.floor((sw - side) / 2);
-      // For portrait selfies (sh > sw), bias crop slightly upward so head & face stay centered
-      const sy = sh > sw ? Math.floor((sh - side) * 0.22) : Math.floor((sh - side) / 2);
+      const sizes = [320, 256, 200, 160, 128];
+      const qualities = [0.82, 0.7, 0.58, 0.46, 0.35];
+      let best = { dataUrl: '', bytes: Infinity, fmt: 'JPEG' };
 
-      const sizes = [320, 256, 200, 160];
-      const qualities = [0.84, 0.72, 0.6, 0.48, 0.36];
-      let best = { dataUrl: '', bytes: Infinity, fmt };
-      for (const sz of sizes) {
-        const canvas = document.createElement('canvas');
-        canvas.width = sz; canvas.height = sz;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, sz, sz);
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, sz, sz);
-        for (const q of qualities) {
-          const dataUrl = canvas.toDataURL(mime, q);
-          const bytes = calcBytes(dataUrl);
-          if (bytes < best.bytes) best = { dataUrl, bytes, fmt };
-          if (bytes <= TARGET_BYTES) return { dataUrl, bytes, fmt };
+      for (const { mime, fmt } of mimesToTry) {
+        for (const sz of sizes) {
+          const canvas = document.createElement('canvas');
+          canvas.width = sz; canvas.height = sz;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, sz, sz);
+          ctx.drawImage(source, sx, sy, side, side, 0, 0, sz, sz);
+          for (const q of qualities) {
+            const dataUrl = canvas.toDataURL(mime, q);
+            if (!dataUrl || !dataUrl.startsWith(`data:${mime}`)) continue;
+            const bytes = calcBytes(dataUrl);
+            if (bytes > 80 && bytes < best.bytes) best = { dataUrl, bytes, fmt };
+            if (bytes > 80 && bytes <= TARGET_BYTES) return { dataUrl, bytes, fmt };
+          }
         }
       }
       return best;
     } finally {
-      URL.revokeObjectURL(url);
+      if (bitmap && typeof bitmap.close === 'function') { try { bitmap.close(); } catch {} }
+      if (objUrl) URL.revokeObjectURL(objUrl);
     }
   }
 
@@ -2744,18 +3294,19 @@
     el.profileAvatarFile.addEventListener('change', async () => {
       const file = el.profileAvatarFile.files && el.profileAvatarFile.files[0];
       if (!file) return;
-      if (!file.type || !file.type.startsWith('image/')) {
+      const looksLikeImg = (file.type && file.type.startsWith('image/')) || /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif|jfif)$/i.test(file.name || '');
+      if (!looksLikeImg) {
         if (el.editProfileErr) { el.editProfileErr.textContent = 'সঠিক একটি ছবি সিলেক্ট করুন।'; el.editProfileErr.classList.remove('hidden'); }
         return;
       }
       if (el.editProfileErr) el.editProfileErr.classList.add('hidden');
-      if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'কম্প্রেস হচ্ছে...';
+      if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'আপলোড হচ্ছে...';
       try {
-        const origKB = Math.round(file.size / 1024);
+        const origKB = Math.max(1, Math.round(file.size / 1024));
         const res = await compressAvatarUnder100KB(file);
-        if (!res || !res.dataUrl || res.bytes > 105 * 1024) {
+        if (!res || !res.dataUrl || res.bytes > 100 * 1024) {
           pendingAvatarData = '';
-          if (el.editProfileErr) { el.editProfileErr.textContent = 'ছবিটি ১০০ KB-এর নিচে কম্প্রেস করা যায়নি।'; el.editProfileErr.classList.remove('hidden'); }
+          if (el.editProfileErr) { el.editProfileErr.textContent = 'ছবিটি ১০০ KB-এর নিচে কম্প্রেস করা যায়নি—অন্য একটি ছবি দিন।'; el.editProfileErr.classList.remove('hidden'); }
           if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'ছবি দিন';
           return;
         }
@@ -2763,15 +3314,38 @@
         const newKB = Math.max(1, Math.round(res.bytes / 1024));
         if (el.uploadAvatarThumb) el.uploadAvatarThumb.innerHTML = `<img src="${res.dataUrl}" alt="Preview" />`;
         if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'ছবি বদলান';
+        if (el.profileAvatarPicker) {
+          el.profileAvatarPicker.querySelectorAll('.av-pick').forEach((b) => b.classList.toggle('active', b === el.uploadAvatarBtn));
+        }
+        // Auto-save profile picture immediately so mobile users don't forget to press Save!
+        if (authToken) {
+          const syncRes = await fetch('/api/auth/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+            body: JSON.stringify({ avatarData: pendingAvatarData })
+          });
+          const syncData = await syncRes.json();
+          if (syncRes.ok && syncData && syncData.ok && syncData.user) {
+            pendingAvatarData = '';
+            if (el.profileAvatarFile) el.profileAvatarFile.value = '';
+            currentUser = syncData.user;
+            renderAuthState();
+            renderFeed();
+            if (el.avatarUploadMeta) {
+              el.avatarUploadMeta.textContent = `✓ প্রোফাইল ছবি সেভ হয়েছে! (${origKB} KB → ${newKB} KB)`;
+              el.avatarUploadMeta.classList.remove('hidden');
+            }
+            showToast(lang === 'bn' ? '✓ প্রোফাইল ছবি সেভ হয়েছে!' : '✓ Profile photo saved!');
+            return;
+          }
+        }
         if (el.avatarUploadMeta) {
           el.avatarUploadMeta.textContent = `✓ ${origKB} KB → ${newKB} KB (${res.fmt}) — নিচে "প্রোফাইল সেভ করুন" চাপুন`;
           el.avatarUploadMeta.classList.remove('hidden');
         }
-        if (el.profileAvatarPicker) {
-          el.profileAvatarPicker.querySelectorAll('.av-pick').forEach((b) => b.classList.toggle('active', b === el.uploadAvatarBtn));
-        }
       } catch {
         pendingAvatarData = '';
+        if (el.editProfileErr) { el.editProfileErr.textContent = 'ছবিটি লোড করা যায়নি—স্ক্রিনশট বা JPG ছবি দিয়ে চেষ্টা করুন।'; el.editProfileErr.classList.remove('hidden'); }
         if (el.uploadAvatarLbl) el.uploadAvatarLbl.textContent = 'ছবি দিন';
       }
     });
@@ -2784,6 +3358,148 @@
         if (el.avatarUploadMeta) el.avatarUploadMeta.classList.add('hidden');
         if (el.uploadAvatarBtn) el.uploadAvatarBtn.classList.remove('active');
       });
+    });
+  }
+
+  async function compressCoverUnder100KB(file) {
+    const TARGET_BYTES = 94 * 1024;
+    let bitmap = null;
+    let objUrl = '';
+    try {
+      let source = null;
+      let sw = 1;
+      let sh = 1;
+      if (typeof createImageBitmap === 'function') {
+        try {
+          bitmap = await createImageBitmap(file);
+          source = bitmap;
+          sw = bitmap.width || 1;
+          sh = bitmap.height || 1;
+        } catch {}
+      }
+      if (!source) {
+        objUrl = URL.createObjectURL(file);
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = reject;
+          i.src = objUrl;
+        });
+        source = img;
+        sw = img.naturalWidth || img.width || 1;
+        sh = img.naturalHeight || img.height || 1;
+      }
+      const calcBytes = (d) => Math.floor(((d.split(',')[1] || '').length * 3) / 4);
+      const targetAspect = 800 / 300;
+      let cropW = sw;
+      let cropH = sh;
+      if (sw / sh > targetAspect) {
+        cropW = Math.floor(sh * targetAspect);
+      } else {
+        cropH = Math.floor(sw / targetAspect);
+      }
+      const sx = Math.floor((sw - cropW) / 2);
+      const sy = Math.floor((sh - cropH) / 2);
+
+      const testC = document.createElement('canvas');
+      testC.width = 2; testC.height = 2;
+      const supportsWebp = testC.toDataURL('image/webp').startsWith('data:image/webp');
+      const mimesToTry = supportsWebp
+        ? [{ mime: 'image/webp', fmt: 'WebP' }, { mime: 'image/jpeg', fmt: 'JPEG' }]
+        : [{ mime: 'image/jpeg', fmt: 'JPEG' }];
+
+      const dims = [[800, 300], [640, 240], [520, 195], [400, 150]];
+      const qualities = [0.82, 0.7, 0.58, 0.46, 0.34, 0.25];
+      let best = { dataUrl: '', bytes: Infinity, fmt: 'JPEG' };
+      for (const { mime, fmt } of mimesToTry) {
+        for (const [dw, dh] of dims) {
+          const canvas = document.createElement('canvas');
+          canvas.width = dw; canvas.height = dh;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#064e3b';
+          ctx.fillRect(0, 0, dw, dh);
+          ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, dw, dh);
+          for (const q of qualities) {
+            const dataUrl = canvas.toDataURL(mime, q);
+            if (!dataUrl || !dataUrl.startsWith(`data:${mime}`)) continue;
+            const bytes = calcBytes(dataUrl);
+            if (bytes > 80 && bytes < best.bytes) best = { dataUrl, bytes, fmt };
+            if (bytes > 80 && bytes <= TARGET_BYTES) return { dataUrl, bytes, fmt };
+          }
+        }
+      }
+      return best;
+    } finally {
+      if (bitmap && typeof bitmap.close === 'function') { try { bitmap.close(); } catch {} }
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    }
+  }
+
+  if (el.uploadCoverBtn && el.profileCoverFile) {
+    el.uploadCoverBtn.addEventListener('click', () => el.profileCoverFile.click());
+    el.profileCoverFile.addEventListener('change', async () => {
+      const file = el.profileCoverFile.files && el.profileCoverFile.files[0];
+      if (!file || !authToken) return;
+      const looksLikeImg = (file.type && file.type.startsWith('image/')) || /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif|jfif)$/i.test(file.name || '');
+      if (!looksLikeImg) {
+        if (el.editProfileErr) { el.editProfileErr.textContent = 'সঠিক একটি কভার ছবি সিলেক্ট করুন।'; el.editProfileErr.classList.remove('hidden'); }
+        return;
+      }
+      if (el.editProfileErr) el.editProfileErr.classList.add('hidden');
+      el.uploadCoverBtn.disabled = true;
+      el.uploadCoverBtn.textContent = 'কম্প্রেস হচ্ছে...';
+      try {
+        const origKB = Math.max(1, Math.round(file.size / 1024));
+        const res = await compressCoverUnder100KB(file);
+        if (!res || !res.dataUrl || res.bytes > 100 * 1024) {
+          if (el.editProfileErr) { el.editProfileErr.textContent = 'কভার ছবিটি ১০০ KB-এর নিচে কম্প্রেস করা যায়নি।'; el.editProfileErr.classList.remove('hidden'); }
+          return;
+        }
+        const syncRes = await fetch('/api/auth/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({ coverData: res.dataUrl })
+        });
+        const syncData = await syncRes.json();
+        if (!syncRes.ok || !syncData || !syncData.ok) {
+          if (el.editProfileErr) { el.editProfileErr.textContent = (syncData && syncData.error) || 'Failed'; el.editProfileErr.classList.remove('hidden'); }
+          return;
+        }
+        currentUser = syncData.user;
+        renderAuthState();
+        const newKB = Math.max(1, Math.round(res.bytes / 1024));
+        if (el.coverUploadMeta) {
+          el.coverUploadMeta.textContent = `✓ কভার ফটো সেভ হয়েছে! (${origKB} KB → ${newKB} KB · ${res.fmt})`;
+          el.coverUploadMeta.classList.remove('hidden');
+        }
+        showToast(lang === 'bn' ? `✓ কভার ফটো সেভ হয়েছে (${newKB} KB)!` : `✓ Cover saved (${newKB} KB)!`);
+      } catch {
+        if (el.editProfileErr) { el.editProfileErr.textContent = 'কভার ছবি লোড করা যায়নি।'; el.editProfileErr.classList.remove('hidden'); }
+      } finally {
+        el.profileCoverFile.value = '';
+        el.uploadCoverBtn.disabled = false;
+        el.uploadCoverBtn.textContent = '🖼️ কভার ফটো দিন';
+      }
+    });
+  }
+
+  if (el.clearCoverBtn) {
+    el.clearCoverBtn.addEventListener('click', async () => {
+      if (!authToken) return;
+      try {
+        const res = await fetch('/api/auth/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({ cover: '' })
+        });
+        const data = await res.json();
+        if (res.ok && data && data.ok && data.user) {
+          currentUser = data.user;
+          renderAuthState();
+          if (el.coverUploadMeta) el.coverUploadMeta.classList.add('hidden');
+          showToast(lang === 'bn' ? 'কভার ফটো রিমুভ করা হয়েছে।' : 'Cover photo removed.');
+        }
+      } catch {}
     });
   }
 
@@ -3234,6 +3950,7 @@
   // Real-time live Wall post injection: live at top when idle at top, or right below current post while scrolling/holding
   socket.on('new_post', (post) => {
     if (!post || !post.id || !el.feedGrid) return;
+    if (isAuthorBlocked(post.authorUsername || post.ownerUsername)) return;
     if (hiddenPostsSet.has(post.id)) return;
     if (loadedPosts.some((x) => x.id === post.id)) return;
     const catOk = activeTab === 'advice'
@@ -3396,6 +4113,7 @@
 
   socket.on('post_commented', (d = {}) => {
     if (!d || !d.postId || !d.comment) return;
+    if (isAuthorBlocked(d.comment.authorUsername)) return;
     const item = loadedPosts.find((p) => p.id === d.postId);
     if (item) {
       item.commentCount = Number(d.commentCount) || ((item.commentCount || 0) + 1);
@@ -3413,10 +4131,7 @@
       if (!activeDetailPost.comments.some((c) => c.id === d.comment.id)) {
         activeDetailPost.comments.push(d.comment);
         activeDetailPost.commentCount = Number(d.commentCount) || activeDetailPost.comments.length;
-        const bodyEl = el.detailModal ? el.detailModal.querySelector('.modal-body') : null;
-        const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
-        renderDetailModal(activeDetailPost, false);
-        if (bodyEl) bodyEl.scrollTop = prevScroll;
+        appendLiveCommentToDetailModal(d.comment, activeDetailPost.commentCount);
       }
     }
     // Notify anonymous (guest) commenters live when someone replies to their comment!
@@ -3541,8 +4256,8 @@
     if (!d || !d.msgId || !d.reactions) return;
     updateChatMsgReactionUI(d.msgId, Object.values(d.reactions));
   });
-  socket.on('ip_banned', () => {
-    location.reload();
+  socket.on('ip_banned', (d = {}) => {
+    lockDeviceScreen(d && typeof d.until !== 'undefined' ? d.until : 0, (d && d.groupId) || '');
   });
 
   socket.on('admin_warning', (d = {}) => {
@@ -3558,11 +4273,23 @@
   socket.on('messages_seen', () => markLastSentSeen());
   socket.on('dm_receive', (d = {}) => {
     if (!d || !d.message || !d.from) return;
+    if (isMsgSenderBlocked(d.from)) return;
     playUiSound('msg');
     if (chatState === 'dm' && activeDmFriend && activeDmFriend.username.toLowerCase() === String(d.from).toLowerCase()) {
       appendChatMsg('other', d.message.text, d.message.ts, { id: d.message.id, replyTo: d.message.replyTo, reactions: d.message.reactions });
+      const fLow = String(d.from).toLowerCase();
+      const ex = dmInboxThreads.find((t) => String(t.username || '').toLowerCase() === fLow);
+      if (ex) {
+        ex.lastText = String(d.message.text || '').slice(0, 120);
+        ex.lastFromMe = false;
+        ex.lastTs = Number(d.message.ts) || Date.now();
+        ex.unreadCount = 0;
+        dmInboxThreads.sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
+        renderDmInbox();
+      }
       return;
     }
+    loadDmInbox();
     pendingDmOpenUser = { username: d.from, displayName: d.fromDisplayName || d.from, avatar: d.fromAvatar || 'boy' };
     pendingInviteFrom = null;
     if (el.friendInviteText) el.friendInviteText.textContent = `${d.fromDisplayName || d.from}: ${String(d.message.text).slice(0, 42)}`;
@@ -4459,7 +5186,22 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeWrite(); closeDetailModal(); closeStory(); closeAuthModal(); hideModal(el.iosInstallModal); closeUnfriendModal(); closePublicProfile(); hideModal(el.notifModal); }
+    if (e.key === 'Escape') {
+      const pairs = [
+        [el.storyModal, closeStory],
+        [el.detailModal, closeDetailModal],
+        [el.publicProfileModal, closePublicProfile],
+        [el.writeModal, closeWrite],
+        [el.authModal, closeAuthModal],
+        [el.unfriendModal, closeUnfriendModal],
+        [el.notifModal, () => hideModal(el.notifModal)],
+        [el.iosInstallModal, () => hideModal(el.iosInstallModal)]
+      ].filter(([m]) => m && !m.classList.contains('hidden'));
+      if (pairs.length) {
+        pairs.sort((a, b) => (Number(b[0].style.zIndex) || 70) - (Number(a[0].style.zIndex) || 70));
+        pairs[0][1]();
+      }
+    }
   });
 
   // Mobile virtual keyboard handler: keeps topbar/chat header pinned & hides bottom nav while typing

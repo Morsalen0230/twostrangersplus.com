@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '59';
+const APP_VERSION = '62';
 
 // ============================================================
 // PERSISTENT DATA STORAGE
@@ -61,19 +61,20 @@ const USERS_FILE = resolveDataFile('users.json');
 const AVATARS_DIR = path.join(path.dirname(USERS_FILE), 'avatars');
 try { fs.mkdirSync(AVATARS_DIR, { recursive: true }); } catch {}
 
-function saveUserAvatar(dataUrl) {
+function saveUserImage(dataUrl, prefix = 'av') {
   if (!dataUrl || typeof dataUrl !== 'string') return { url: '' };
-  const m = dataUrl.match(/^data:image\/(webp|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+  const m = dataUrl.match(/^data:image\/(webp|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/i);
   if (!m) return { error: 'শুধুমাত্র WebP বা JPEG ছবি সাপোর্ট করে।' };
-  const ext = m[1] === 'webp' ? 'webp' : 'jpg';
+  const ext = m[1].toLowerCase() === 'webp' ? 'webp' : 'jpg';
   const buf = Buffer.from(m[2], 'base64');
-  if (buf.length < 100 || buf.length > 110 * 1024) {
-    return { error: 'প্রোফাইল ছবির সাইজ ১০০ KB-এর নিচে হতে হবে।' };
+  if (buf.length < 80 || buf.length > 100 * 1024) {
+    return { error: 'সব ছবির সাইজ অবশ্যই ১০০ KB-এর নিচে হতে হবে।' };
   }
   const isWebp = ext === 'webp' && buf.length >= 12 && buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
   const isJpeg = ext === 'jpg' && buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8;
   if (!isWebp && !isJpeg) return { error: 'সঠিক ছবির ফাইল সিলেক্ট করুন।' };
-  const filename = `av_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  const pfx = prefix === 'cv' ? 'cv' : 'av';
+  const filename = `${pfx}_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
   try {
     fs.mkdirSync(AVATARS_DIR, { recursive: true });
     fs.writeFileSync(path.join(AVATARS_DIR, filename), buf);
@@ -83,8 +84,12 @@ function saveUserAvatar(dataUrl) {
   }
 }
 
+function saveUserAvatar(dataUrl) {
+  return saveUserImage(dataUrl, 'av');
+}
+
 function deleteUserAvatarFile(avatarPath) {
-  const m = String(avatarPath || '').match(/^\/avatars\/(av_[a-z0-9_-]{8,36}\.(?:webp|jpg))$/i);
+  const m = String(avatarPath || '').match(/^\/avatars\/((?:av|cv)_[a-z0-9_-]{8,36}\.(?:webp|jpg))$/i);
   if (!m) return;
   try { fs.unlinkSync(path.join(AVATARS_DIR, m[1])); } catch {}
 }
@@ -193,6 +198,45 @@ function areFriends(userA, targetLower) {
   return Boolean(userA && Array.isArray(userA.friends) && userA.friends.some((f) => f.username.toLowerCase() === targetLower));
 }
 
+function hasBlocked(userA, targetLower) {
+  return Boolean(userA && Array.isArray(userA.blockedUsers) && userA.blockedUsers.includes(String(targetLower || '').toLowerCase()));
+}
+
+function hasMsgBlocked(userA, targetLower) {
+  const t = String(targetLower || '').toLowerCase();
+  if (!userA || !t) return false;
+  if (Array.isArray(userA.blockedUsers) && userA.blockedUsers.includes(t)) return true;
+  if (Array.isArray(userA.blockedMsgUsers) && userA.blockedMsgUsers.includes(t)) return true;
+  return false;
+}
+
+function isMutuallyBlocked(userA, userB) {
+  if (!userA || !userB) return false;
+  return hasBlocked(userA, userB.username) || hasBlocked(userB, userA.username);
+}
+
+function isMsgBlockedBetween(userA, userB) {
+  if (!userA || !userB) return false;
+  return hasMsgBlocked(userA, userB.username) || hasMsgBlocked(userB, userA.username);
+}
+
+// Persistent User-to-User Block Log (visible to Admin in /admin -> Blocks tab)
+const BLOCKS_LOG_FILE = resolveDataFile('blocks_log.json');
+let blockEvents = [];
+try {
+  if (fs.existsSync(BLOCKS_LOG_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(BLOCKS_LOG_FILE, 'utf8'));
+    if (Array.isArray(saved)) blockEvents = saved.slice(0, 500);
+  }
+} catch {}
+function saveBlocksLogToDisk(sync = false) {
+  const payload = JSON.stringify(blockEvents.slice(0, 500));
+  try {
+    if (sync) fs.writeFileSync(BLOCKS_LOG_FILE, payload, 'utf8');
+    else fs.writeFile(BLOCKS_LOG_FILE, payload, 'utf8', () => {});
+  } catch {}
+}
+
 // Persistent Chat Reports & Bot/Spam Alerts (Admin reviews: Warn or Ban — NO auto-block)
 const CHAT_REPORTS_FILE = resolveDataFile('chat_reports.json');
 let chatReports = [];
@@ -218,6 +262,7 @@ function addChatReport(entry) {
     reportedIpHash: String(entry.reportedIpHash || ''),
     reportedIpMask: String(entry.reportedIpMask || ''),
     reportedDeviceId: String(entry.reportedDeviceId || ''),
+    reportedHwFp: String(entry.reportedHwFp || ''),
     reportedUsername: String(entry.reportedUsername || '').slice(0, 32),
     reporterUsername: String(entry.reporterUsername || '').slice(0, 32),
     snippet: String(entry.snippet || '').slice(0, 240),
@@ -363,6 +408,11 @@ function normalizeAvatar(val, seed = '') {
   return sum % 2 === 0 ? 'boy' : 'girl';
 }
 
+function normalizeCover(val) {
+  if (typeof val === 'string' && /^\/avatars\/cv_[a-z0-9_-]{8,36}\.(webp|jpg)$/i.test(val)) return val;
+  return '';
+}
+
 function sanitizeFriends(raw, selfUsernameLower = '') {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
@@ -394,7 +444,10 @@ function toPublicUser(u) {
     city: u.city || '',
     birthYear: u.birthYear || null,
     avatar: normalizeAvatar(u.avatar, u.username),
+    cover: normalizeCover(u.cover),
     friends: Array.isArray(u.friends) ? u.friends : [],
+    blockedUsers: Array.isArray(u.blockedUsers) ? u.blockedUsers : [],
+    blockedMsgUsers: Array.isArray(u.blockedMsgUsers) ? u.blockedMsgUsers : [],
     incomingRequests: Array.isArray(u.incomingRequests) ? u.incomingRequests : [],
     unreadNotifs: notifs.filter((n) => n && !n.read).length,
     createdAt: u.createdAt
@@ -1073,6 +1126,26 @@ function hashIp(ip) {
   return crypto.createHash('sha256').update(`${IP_SALT}:${ip}`).digest('hex').slice(0, 16);
 }
 
+// Hash ISP/Mobile IPv6 /64 subscriber prefix (stops IPv6 privacy address rotation on same SIM/router; skips shared Cloudflare WARP 2a09:bac0::/29)
+function hashIp64(ip) {
+  const s = String(ip || '').trim().toLowerCase();
+  if (!s.includes(':') || s.startsWith('2a09:bac')) return '';
+  try {
+    const clean = s.split('%')[0];
+    const sides = clean.split('::');
+    if (sides.length > 2) return '';
+    const left = sides[0] ? sides[0].split(':').filter(Boolean) : [];
+    const right = sides.length === 2 && sides[1] ? sides[1].split(':').filter(Boolean) : [];
+    const fill = Math.max(0, 8 - (left.length + right.length));
+    const full = [...left, ...Array(fill).fill('0'), ...right].map((h) => h.padStart(4, '0'));
+    if (full.length < 4) return '';
+    const prefix64 = full.slice(0, 4).join(':');
+    return crypto.createHash('sha256').update(`${IP_SALT}:v6p64:${prefix64}`).digest('hex').slice(0, 16);
+  } catch {
+    return '';
+  }
+}
+
 function maskIp(ip) {
   const s = String(ip || 'unknown');
   if (s.includes('.')) {
@@ -1114,67 +1187,191 @@ function getDeviceIdFromSocket(socket) {
   return '';
 }
 
-function isIpBanned(ipHash) {
-  if (!ipHash) return false;
-  const rec = bannedIps.get(ipHash);
-  if (!rec) return false;
-  if (rec.until && rec.until > 0 && rec.until <= Date.now()) {
-    bannedIps.delete(ipHash);
-    saveBansToDisk(false);
-    return false;
+function getHwFpFromReq(req) {
+  const h = String((req && req.headers && req.headers['x-hw-fp']) || '').trim().toLowerCase();
+  if (/^[a-f0-9]{10,40}$/.test(h)) return h;
+  const cookies = parseCookieMap(req && req.headers && req.headers.cookie);
+  const c = String(cookies.mk_hw_fp || '').trim().toLowerCase();
+  if (/^[a-f0-9]{10,40}$/.test(c)) return c;
+  return '';
+}
+
+function getHwFpFromSocket(socket) {
+  const authFp = String((socket && socket.handshake && socket.handshake.auth && socket.handshake.auth.hwFp) || '').trim().toLowerCase();
+  if (/^[a-f0-9]{10,40}$/.test(authFp)) return authFp;
+  const cookies = parseCookieMap(socket && socket.handshake && socket.handshake.headers && socket.handshake.headers.cookie);
+  const c = String(cookies.mk_hw_fp || '').trim().toLowerCase();
+  if (/^[a-f0-9]{10,40}$/.test(c)) return c;
+  return '';
+}
+
+function parseBanLockCookie(cookieHeader) {
+  const cookies = parseCookieMap(cookieHeader);
+  const raw = String(cookies.mk_ban_lock || '').trim();
+  if (!raw) return null;
+  if (raw.includes('|')) {
+    const [gid, uStr] = raw.split('|');
+    const until = (uStr === 'perm' || uStr === '0') ? 0 : Number(uStr);
+    if (!gid) return null;
+    if (until === 0 || (Number.isFinite(until) && until > Date.now())) {
+      return { groupId: gid, until };
+    }
+    return null;
   }
-  return true;
+  if (raw === 'perm' || raw === '0') return { groupId: '', until: 0 };
+  const ts = Number(raw);
+  if (Number.isFinite(ts) && ts > Date.now()) return { groupId: '', until: ts };
+  return null;
 }
 
-function isBannedAny(ipHash, deviceId, usernameLower) {
-  if (ipHash && isIpBanned(ipHash)) return true;
-  if (deviceId && isIpBanned(`dev:${deviceId}`)) return true;
-  if (usernameLower && isIpBanned(`usr:${String(usernameLower).toLowerCase()}`)) return true;
-  return false;
+function getBanRecord(key) {
+  if (!key) return null;
+  const rec = bannedIps.get(key);
+  if (!rec) return null;
+  if (rec.until && rec.until > 0 && rec.until <= Date.now()) {
+    bannedIps.delete(key);
+    saveBansToDisk(false);
+    return null;
+  }
+  return rec;
 }
 
-// Track reports per offender across Wall + Chat; 3 reports => automatic 24h Triple Ban (IP + Device + Account)
-const offenderReportsMap = new Map(); // key -> { count, firstAt }
-function applyTripleBan({ ipHash, ipMask, deviceId, username, hours = 24 }) {
-  const until = Date.now() + hours * 3600 * 1000;
+function isBanGroupStillActive(groupId) {
+  if (!groupId) return false;
+  const now = Date.now();
+  for (const [k, rec] of bannedIps.entries()) {
+    if (!rec || rec.groupId !== groupId) continue;
+    if (rec.until && rec.until > 0 && rec.until <= now) {
+      bannedIps.delete(k);
+      continue;
+    }
+    return rec;
+  }
+  return null;
+}
+
+function isIpBanned(ipHash) {
+  return Boolean(getBanRecord(ipHash));
+}
+
+function findActiveBanRecord({ ipHash, ip64Hash, deviceId, hwFp, usernameLower, cookieHeader }) {
+  const uLower = usernameLower ? String(usernameLower).toLowerCase() : '';
+  let hit =
+    (uLower && getBanRecord(`usr:${uLower}`)) ||
+    (deviceId && getBanRecord(`dev:${deviceId}`)) ||
+    (hwFp && getBanRecord(`hw:${hwFp}`)) ||
+    (ipHash && getBanRecord(ipHash)) ||
+    (ip64Hash && getBanRecord(`ip64:${ip64Hash}`)) ||
+    null;
+
+  if (!hit && cookieHeader) {
+    const lockInfo = parseBanLockCookie(cookieHeader);
+    if (lockInfo && lockInfo.groupId) {
+      // Only honor cookie lock if the ban group is STILL active in bannedIps (so Admin Unban cleanly releases the device!)
+      hit = isBanGroupStillActive(lockInfo.groupId);
+    }
+  }
+
+  if (hit) {
+    const gid = hit.groupId || `bg_${Date.now().toString(36)}`;
+    if (!hit.groupId) hit.groupId = gid;
+    // Auto-link (cross-infect) new IP, IPv6/64, deviceId & hardware fingerprint if a banned troll rotates VPN/cookies
+    let linked = false;
+    if (deviceId && !bannedIps.has(`dev:${deviceId}`)) {
+      bannedIps.set(`dev:${deviceId}`, { ipHash: `dev:${deviceId}`, ipMask: `Device (${hit.ipMask || 'linked'})`, until: hit.until || 0, groupId: gid });
+      linked = true;
+    }
+    if (hwFp && !bannedIps.has(`hw:${hwFp}`)) {
+      bannedIps.set(`hw:${hwFp}`, { ipHash: `hw:${hwFp}`, ipMask: `HW (${hit.ipMask || 'linked'})`, until: hit.until || 0, groupId: gid });
+      linked = true;
+    }
+    if (ipHash && !bannedIps.has(ipHash)) {
+      bannedIps.set(ipHash, { ipHash, ipMask: `Linked IP (${hit.ipMask || 'ban'})`, until: hit.until || 0, groupId: gid });
+      linked = true;
+    }
+    if (linked) saveBansToDisk(false);
+    return hit;
+  }
+  return null;
+}
+
+function isBannedAny(ipHash, deviceId, usernameLower, hwFp = '', ip64Hash = '', cookieHeader = '') {
+  return Boolean(findActiveBanRecord({ ipHash, ip64Hash, deviceId, hwFp, usernameLower, cookieHeader }));
+}
+
+function applyFullDeviceBan({ ipHash, ip64Hash, ipMask, deviceId, hwFp, username, until }) {
   const uLower = String(username || '').trim().toLowerCase();
   const maskLbl = String(ipMask || ipHash || uLower || 'unknown');
-  if (ipHash) bannedIps.set(ipHash, { ipHash, ipMask: maskLbl, until });
-  if (deviceId) bannedIps.set(`dev:${deviceId}`, { ipHash: `dev:${deviceId}`, ipMask: `Device (${maskLbl})`, until });
-  if (uLower) bannedIps.set(`usr:${uLower}`, { ipHash: `usr:${uLower}`, ipMask: `User @${uLower}`, until });
+  const groupId = `bg_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  if (ipHash) bannedIps.set(ipHash, { ipHash, ipMask: maskLbl, until, groupId });
+  if (ip64Hash) bannedIps.set(`ip64:${ip64Hash}`, { ipHash: `ip64:${ip64Hash}`, ipMask: `IPv6/64 (${maskLbl})`, until, groupId });
+  if (deviceId) bannedIps.set(`dev:${deviceId}`, { ipHash: `dev:${deviceId}`, ipMask: `Device (${maskLbl})`, until, groupId });
+  if (hwFp) bannedIps.set(`hw:${hwFp}`, { ipHash: `hw:${hwFp}`, ipMask: `HW (${maskLbl})`, until, groupId });
+  if (uLower) bannedIps.set(`usr:${uLower}`, { ipHash: `usr:${uLower}`, ipMask: `User @${uLower}`, until, groupId });
   saveBansToDisk(false);
   for (const [, s] of io.sockets.sockets) {
-    const matchIp = ipHash && s && s.data && s.data.ipHash === ipHash;
-    const matchDev = deviceId && s && s.data && s.data.deviceId === deviceId;
+    const d = (s && s.data) || {};
+    const matchIp = (ipHash && d.ipHash === ipHash) || (ip64Hash && d.ip64Hash === ip64Hash);
+    const matchDev = deviceId && d.deviceId === deviceId;
+    const matchHw = hwFp && d.hwFp === hwFp;
     const matchUser = uLower && onlineByUser.get(uLower) === s.id;
-    if (matchIp || matchDev || matchUser) {
-      try { s.emit('ip_banned'); } catch {}
+    if (matchIp || matchDev || matchHw || matchUser) {
+      try { s.emit('ip_banned', { until, groupId }); } catch {}
       try { s.disconnect(true); } catch {}
     }
   }
 }
 
-function recordOffenderReportAndAutoBan({ ipHash, ipMask, deviceId, username }) {
+function touchUserDeviceMeta(user, req) {
+  if (!user || !req) return;
+  const rawIp = getClientIp(req);
+  const nextIpHash = hashIp(rawIp);
+  const nextIp64 = req._ip64Hash || hashIp64(rawIp);
+  const nextDev = req._deviceId || getDeviceIdFromReq(req);
+  const nextHw = req._hwFp || getHwFpFromReq(req);
+  let changed = false;
+  if (nextIpHash && user.lastIpHash !== nextIpHash) { user.lastIpHash = nextIpHash; user.lastIpMask = maskIp(rawIp); changed = true; }
+  if (nextIp64 && user.lastIp64Hash !== nextIp64) { user.lastIp64Hash = nextIp64; changed = true; }
+  if (nextDev && user.lastDeviceId !== nextDev) { user.lastDeviceId = nextDev; changed = true; }
+  if (nextHw && user.lastHwFp !== nextHw) { user.lastHwFp = nextHw; changed = true; }
+  if (changed) usersDirty = true;
+}
+
+// Track UNIQUE reporters per offender across Wall + Chat; 5 distinct reporters => automatic 24h Full Device Ban
+const offenderReportsMap = new Map(); // key -> { reporters: Set<string>, firstAt: number }
+function applyTripleBan({ ipHash, ip64Hash = '', ipMask, deviceId, hwFp = '', username, hours = 24 }) {
+  const until = hours <= 0 ? 0 : (Date.now() + hours * 3600 * 1000);
+  applyFullDeviceBan({ ipHash, ip64Hash, ipMask, deviceId, hwFp, username, until });
+}
+
+function recordOffenderReportAndAutoBan({ ipHash, ip64Hash = '', ipMask, deviceId, hwFp = '', username, reporterKey = '' }) {
   const keys = [];
+  if (hwFp) keys.push(`hw:${hwFp}`);
   if (deviceId) keys.push(`dev:${deviceId}`);
   if (ipHash) keys.push(`ip:${ipHash}`);
   if (username) keys.push(`usr:${String(username).toLowerCase()}`);
   if (!keys.length) return false;
+  const rKey = String(reporterKey || 'anon');
+  // Prevent self-report or empty spam
+  if (hwFp && rKey === `hw:${hwFp}`) return false;
+  if (deviceId && rKey === `dev:${deviceId}`) return false;
+  if (ipHash && rKey === `ip:${ipHash}`) return false;
+
   const now = Date.now();
   let hit = false;
   for (const key of keys) {
     let rec = offenderReportsMap.get(key);
     if (!rec || now - rec.firstAt > 24 * 3600 * 1000) {
-      rec = { count: 0, firstAt: now };
+      rec = { reporters: new Set(), firstAt: now };
     }
-    rec.count += 1;
+    rec.reporters.add(rKey);
     offenderReportsMap.set(key, rec);
-    if (rec.count >= 3) hit = true;
+    if (rec.reporters.size >= 5) hit = true;
   }
   if (offenderReportsMap.size > 10000) offenderReportsMap.clear();
   if (hit) {
     for (const key of keys) offenderReportsMap.delete(key);
-    applyTripleBan({ ipHash, ipMask, deviceId, username, hours: 24 });
+    applyTripleBan({ ipHash, ip64Hash, ipMask, deviceId, hwFp, username, hours: 24 });
     return true;
   }
   return false;
@@ -1370,30 +1567,79 @@ function toPublicPost(p, includeComments = false) {
 // ============================================================
 app.set('trust proxy', 1);
 
-// Global IP + Device + User Ban enforcement (never blocks /admin so admin cannot lock themselves out)
+// Global IP + IPv6/64 + Device + Hardware Fingerprint + User Ban enforcement (blocks ENTIRE website entry; never blocks /admin)
 app.use((req, res, next) => {
-  if (req.path.startsWith('/admin') || req.path.startsWith('/api/admin')) return next();
-  const ipHash = hashIp(getClientIp(req));
+  if (req.path.startsWith('/admin') || req.path.startsWith('/api/admin') || req.path === '/favicon.svg') return next();
+  const rawIp = getClientIp(req);
+  const ipHash = hashIp(rawIp);
+  const ip64Hash = hashIp64(rawIp);
+  const hwFp = getHwFpFromReq(req);
   let devId = getDeviceIdFromReq(req);
+  const cookiesToSet = [];
   if (!devId) {
     devId = `d${crypto.randomBytes(8).toString('hex')}`;
-    res.setHeader('Set-Cookie', `mk_dev_id=${devId}; Path=/; Max-Age=31536000; SameSite=Lax`);
+    cookiesToSet.push(`mk_dev_id=${devId}; Path=/; Max-Age=315360000; SameSite=Lax`);
+  } else {
+    const ck = parseCookieMap(req.headers && req.headers.cookie);
+    if (ck.mk_dev_id !== devId) {
+      cookiesToSet.push(`mk_dev_id=${devId}; Path=/; Max-Age=315360000; SameSite=Lax`);
+    }
+  }
+  if (hwFp) {
+    const ck = parseCookieMap(req.headers && req.headers.cookie);
+    if (ck.mk_hw_fp !== hwFp) {
+      cookiesToSet.push(`mk_hw_fp=${hwFp}; Path=/; Max-Age=315360000; SameSite=Lax`);
+    }
   }
   req._deviceId = devId;
+  req._hwFp = hwFp;
+  req._ip64Hash = ip64Hash;
   const authUser = getUserByToken(extractBearer(req));
   const uLower = authUser ? authUser.username.toLowerCase() : '';
-  if (!isBannedAny(ipHash, devId, uLower)) return next();
-  res.setHeader('Cache-Control', 'no-store');
+  const banRec = findActiveBanRecord({
+    ipHash,
+    ip64Hash,
+    deviceId: devId,
+    hwFp,
+    usernameLower: uLower,
+    cookieHeader: req.headers && req.headers.cookie
+  });
+  if (!banRec) {
+    // If Admin unbanned this device or ban expired, cleanly clear stale mk_ban_lock cookie
+    const ck = parseCookieMap(req.headers && req.headers.cookie);
+    if (ck.mk_ban_lock) {
+      cookiesToSet.push('mk_ban_lock=; Path=/; Max-Age=0; SameSite=Lax');
+    }
+    if (cookiesToSet.length) res.setHeader('Set-Cookie', cookiesToSet);
+    if (authUser) touchUserDeviceMeta(authUser, req);
+    return next();
+  }
+  const untilVal = Number(banRec.until) || 0;
+  const gidVal = String(banRec.groupId || 'bg');
+  const lockMaxAge = untilVal === 0 ? 315360000 : Math.max(60, Math.ceil((untilVal - Date.now()) / 1000));
+  cookiesToSet.push(`mk_ban_lock=${gidVal}|${untilVal === 0 ? 'perm' : untilVal}; Path=/; Max-Age=${lockMaxAge}; SameSite=Lax`);
+  res.setHeader('Set-Cookie', cookiesToSet);
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const isPerm = untilVal === 0;
+  const remMin = isPerm ? 0 : Math.max(1, Math.ceil((untilVal - Date.now()) / 60000));
+  const durLabel = isPerm
+    ? 'স্থায়ীভাবে (Permanent Device Ban)'
+    : (remMin >= 60 ? `আরও প্রায় ${Math.ceil(remMin / 60)} ঘণ্টা` : `আরও ${remMin} মিনিট`);
   if (req.path.startsWith('/api/')) {
-    return res.status(403).json({ error: 'আপনার আইপি/ডিভাইস সাময়িকভাবে ব্যান করা হয়েছে।' });
+    return res.status(403).json({
+      error: `🚫 কমিউনিটি নিয়ম ভঙ্গের কারণে আপনার ডিভাইসটি ${durLabel} এই ওয়েবসাইটে ব্লক করা হয়েছে।`,
+      code: 'DEVICE_BANNED',
+      until: untilVal,
+      groupId: gidVal
+    });
   }
   return res.status(403).type('text/html; charset=utf-8').send(
-    '<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access Restricted</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;padding:24px;text-align:center}.box{max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:28px 24px}h1{margin:0 0 10px;font-size:1.3rem;color:#f87171}p{margin:0;color:#cbd5e1;font-size:0.95rem;line-height:1.55}</style></head><body><div class="box"><h1>আপনার অ্যাক্সেস সীমিত করা হয়েছে</h1><p>কমিউনিটি নিয়ম ভঙ্গের কারণে আপনার ডিভাইস/আইপি সাময়িকভাবে ব্যান করা হয়েছে। নির্ধারিত সময় পর আবার চেষ্টা করুন।</p></div></body></html>'
+    `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Device Blocked</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090b;color:#f8fafc;font-family:system-ui,sans-serif;padding:24px;text-align:center}.box{max-width:430px;background:#18181b;border:1px solid #3f3f46;border-radius:18px;padding:30px 24px;box-shadow:0 20px 50px rgba(0,0,0,.6)}.ico{font-size:2.4rem;margin-bottom:10px}h1{margin:0 0 10px;font-size:1.28rem;color:#f87171}p{margin:0 0 12px;color:#d4d4d8;font-size:0.94rem;line-height:1.6}.tag{display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(239,68,68,.16);color:#fca5a5;font-size:0.82rem;font-weight:700}</style></head><body><div class="box"><div class="ico">🚫</div><h1>এই ডিভাইস থেকে ওয়েবসাইটে প্রবেশ নিষিদ্ধ</h1><p>কমিউনিটি গাইডলাইন ভঙ্গের কারণে আপনার ডিভাইসটি ব্লক করা হয়েছে। এই সময়ে আপনি ওয়েবসাইটে প্রবেশ বা নতুন একাউন্ট খুলতে পারবেন না।</p><span class="tag">মেয়াদ: ${durLabel}</span></div></body></html>`
   );
 });
 
 const smallJsonParser = express.json({ limit: '24kb' });
-const avatarJsonParser = express.json({ limit: '250kb' });
+const avatarJsonParser = express.json({ limit: '650kb' });
 const restoreJsonParser = express.json({ limit: '25mb' });
 app.use((req, res, next) => {
   if (req.path === '/api/admin/restore') return restoreJsonParser(req, res, next);
@@ -1519,7 +1765,7 @@ app.get('/sitemap.xml', (_req, res) => {
 
 app.get('/avatars/:filename', (req, res) => {
   const fname = String(req.params.filename || '');
-  if (!/^av_[a-z0-9_-]{8,36}\.(webp|jpg)$/i.test(fname)) return res.status(404).end();
+  if (!/^(?:av|cv)_[a-z0-9_-]{8,36}\.(webp|jpg)$/i.test(fname)) return res.status(404).end();
   const fullPath = path.join(AVATARS_DIR, fname);
   if (!fs.existsSync(fullPath)) return res.status(404).end();
   res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
@@ -1667,6 +1913,11 @@ function buildMixedTrendingFeed(list, feedSeed, seenSet) {
   return result;
 }
 
+app.get('/api/sec/check', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ ok: true });
+});
+
 app.get('/api/announcement', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return res.json({ ok: true, announcement: appSettings.announcement || { id: '', text: '', updatedAt: 0 } });
@@ -1682,6 +1933,19 @@ app.get('/api/posts', (req, res) => {
   const limit = Math.max(1, Math.min(30, parseInt(req.query.limit, 10) || 12));
 
   let list = posts.filter((p) => isPostPublic(p));
+  const viewerForFeed = getUserByToken(extractBearer(req));
+  if (viewerForFeed) {
+    const vLow = viewerForFeed.username.toLowerCase();
+    const bSet = new Set((Array.isArray(viewerForFeed.blockedUsers) ? viewerForFeed.blockedUsers : []).map((x) => String(x || '').toLowerCase()));
+    list = list.filter((p) => {
+      if (!p.ownerUsername) return true;
+      const oLow = String(p.ownerUsername).toLowerCase();
+      if (bSet.has(oLow)) return false;
+      const ownerObj = usersByUsername.get(oLow);
+      if (ownerObj && hasBlocked(ownerObj, vLow)) return false;
+      return true;
+    });
+  }
   if (tab === 'advice') {
     list = list.filter((p) => p.category === 'advice');
   } else if (category !== 'all' && VALID_CATEGORIES.has(category)) {
@@ -1730,10 +1994,30 @@ app.get('/api/posts/:id', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
   if (!post) return res.status(404).json({ error: 'Post not found.' });
+  const viewer = getUserByToken(extractBearer(req));
+  if (viewer && post.ownerUsername) {
+    const ownerObj = usersByUsername.get(String(post.ownerUsername).toLowerCase());
+    if (ownerObj && isMutuallyBlocked(viewer, ownerObj)) {
+      return res.status(404).json({ error: 'Post not found.' });
+    }
+  }
   post.views = (Number(post.views) || 0) + 1;
   postsDirty = true;
   emitPostViewToOwner(post);
-  return res.json({ ok: true, post: toPublicPost(post, true) });
+  const pub = toPublicPost(post, true);
+  if (viewer && Array.isArray(pub.comments) && pub.comments.length) {
+    const vLow = viewer.username.toLowerCase();
+    const bSet = new Set((Array.isArray(viewer.blockedUsers) ? viewer.blockedUsers : []).map((x) => String(x || '').toLowerCase()));
+    pub.comments = pub.comments.filter((c) => {
+      if (!c || !c.authorUsername) return true;
+      const cLow = String(c.authorUsername).toLowerCase();
+      if (bSet.has(cLow)) return false;
+      const cu = usersByUsername.get(cLow);
+      if (cu && hasBlocked(cu, vLow)) return false;
+      return true;
+    });
+  }
+  return res.json({ ok: true, post: pub });
 });
 
 app.post('/api/posts/views', (req, res) => {
@@ -1848,8 +2132,10 @@ app.post('/api/posts', (req, res) => {
     reports: 0,
     hidden: false,
     ipHash,
+    ip64Hash: req._ip64Hash || hashIp64(ip),
     ipMask: maskIp(ip),
     deviceId: req._deviceId || getDeviceIdFromReq(req),
+    hwFp: req._hwFp || getHwFpFromReq(req),
     createdAt: Date.now()
   };
 
@@ -1930,6 +2216,24 @@ app.post('/api/posts/:id/comments', (req, res) => {
 
   const isAdminCmt = Boolean(req.headers['x-admin-pin'] && String(req.headers['x-admin-pin']).trim() === currentAdminPin);
   const commenter = isAdminCmt ? null : getUserByToken(extractBearer(req));
+  if (!isAdminCmt && post.ownerUsername) {
+    const ownerObj = usersByUsername.get(String(post.ownerUsername).toLowerCase());
+    if (ownerObj) {
+      if (commenter && isMutuallyBlocked(ownerObj, commenter)) {
+        return res.status(403).json({ error: 'এই পোস্টে কমেন্ট করার অনুমতি নেই (ব্লক করা আছে)।' });
+      }
+      // Also prevent a blocked user from logging out and commenting anonymously from the same device/hardware!
+      const cDev = req._deviceId || getDeviceIdFromReq(req);
+      const cHw = req._hwFp || getHwFpFromReq(req);
+      const ownerBlocked = Array.isArray(ownerObj.blockedUsers) ? ownerObj.blockedUsers : [];
+      for (const bUname of ownerBlocked) {
+        const bObj = usersByUsername.get(String(bUname || '').toLowerCase());
+        if (bObj && ((cDev && bObj.lastDeviceId === cDev) || (cHw && bObj.lastHwFp === cHw))) {
+          return res.status(403).json({ error: 'এই পোস্টে কমেন্ট করার অনুমতি নেই (ব্লক করা আছে)।' });
+        }
+      }
+    }
+  }
   const body = String((req.body && req.body.body) || '').trim().slice(0, 20000);
   // Guests ALWAYS comment/reply as "নামহীন" (cannot spoof custom names like "Admin")
   const authorTag = isAdminCmt ? 'Admin' : (commenter ? (commenter.displayName || commenter.username) : 'নামহীন');
@@ -1972,8 +2276,10 @@ app.post('/api/posts/:id/comments', (req, res) => {
     dislikes: 0,
     reports: 0,
     ipHash,
+    ip64Hash: req._ip64Hash || hashIp64(ip),
     ipMask: maskIp(ip),
     deviceId: req._deviceId || getDeviceIdFromReq(req),
+    hwFp: req._hwFp || getHwFpFromReq(req),
     createdAt: Date.now()
   };
   post.comments.push(comment);
@@ -2072,38 +2378,58 @@ app.post('/api/posts/:postId/comments/:commentId/react', (req, res) => {
 
 app.post('/api/posts/:postId/comments/:commentId/report', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const ipHash = hashIp(getClientIp(req));
-  if (!checkRateLimit(`cmtrep:${ipHash}:${req.params.commentId}`, 1, 10 * 60 * 1000)) {
+  const rawIp = getClientIp(req);
+  const ipHash = hashIp(rawIp);
+  const devId = req._deviceId || getDeviceIdFromReq(req);
+  const hwFp = req._hwFp || getHwFpFromReq(req);
+  const authRep = getUserByToken(extractBearer(req));
+  const repKey = authRep ? `usr:${authRep.username.toLowerCase()}` : (hwFp ? `hw:${hwFp}` : (devId ? `dev:${devId}` : `ip:${ipHash}`));
+  if (!checkRateLimit(`cmtrep:${repKey}:${req.params.commentId}`, 1, 24 * 3600 * 1000)) {
     return res.json({ ok: true, alreadyReported: true });
   }
   const post = posts.find((p) => p.id === req.params.postId && isPostPublic(p));
   if (!post || !Array.isArray(post.comments)) return res.status(404).json({ error: 'Not found.' });
   const comment = post.comments.find((c) => c && c.id === req.params.commentId);
   if (!comment) return res.status(404).json({ error: 'Comment not found.' });
+  if (!Array.isArray(comment.reportedBy)) comment.reportedBy = [];
+  const dupKeys = [repKey, `ip:${ipHash}`, devId ? `dev:${devId}` : '', hwFp ? `hw:${hwFp}` : ''].filter(Boolean);
+  if (dupKeys.some((k) => comment.reportedBy.includes(k))) {
+    return res.json({ ok: true, alreadyReported: true });
+  }
+  comment.reportedBy.push(...dupKeys);
+  if (comment.reportedBy.length > 60) comment.reportedBy = comment.reportedBy.slice(-60);
   comment.reports = (Number(comment.reports) || 0) + 1;
   postsDirty = true;
-  let autoBanned = recordOffenderReportAndAutoBan({
-    ipHash: comment.ipHash || '',
-    ipMask: comment.ipMask || '',
-    deviceId: comment.deviceId || '',
-    username: comment.authorUsername || ''
-  });
-  if (comment.reports >= 3) {
-    if (!autoBanned && !comment.isAdminComment) {
-      applyTripleBan({
-        ipHash: comment.ipHash || '',
-        ipMask: comment.ipMask || '',
-        deviceId: comment.deviceId || '',
-        username: comment.authorUsername || '',
-        hours: 24
-      });
-      autoBanned = true;
-    }
-    const idx = post.comments.findIndex((c) => c && c.id === comment.id);
-    if (idx !== -1) {
-      post.comments.splice(idx, 1);
-      const liveCount = post.comments.filter((x) => x && x.status !== 'pending').length;
-      io.emit('comment_removed', { postId: post.id, commentId: comment.id, commentCount: liveCount });
+  let autoBanned = false;
+  if (!comment.isAdminComment) {
+    autoBanned = recordOffenderReportAndAutoBan({
+      ipHash: comment.ipHash || '',
+      ip64Hash: comment.ip64Hash || '',
+      ipMask: comment.ipMask || '',
+      deviceId: comment.deviceId || '',
+      hwFp: comment.hwFp || '',
+      username: comment.authorUsername || '',
+      reporterKey: hwFp ? `hw:${hwFp}` : (devId ? `dev:${devId}` : `ip:${ipHash}`)
+    });
+    if (comment.reports >= 5) {
+      if (!autoBanned) {
+        applyTripleBan({
+          ipHash: comment.ipHash || '',
+          ip64Hash: comment.ip64Hash || '',
+          ipMask: comment.ipMask || '',
+          deviceId: comment.deviceId || '',
+          hwFp: comment.hwFp || '',
+          username: comment.authorUsername || '',
+          hours: 24
+        });
+        autoBanned = true;
+      }
+      const idx = post.comments.findIndex((c) => c && c.id === comment.id);
+      if (idx !== -1) {
+        post.comments.splice(idx, 1);
+        const liveCount = post.comments.filter((x) => x && x.status !== 'pending').length;
+        io.emit('comment_removed', { postId: post.id, commentId: comment.id, commentCount: liveCount });
+      }
     }
   }
   return res.json({ ok: true, reports: comment.reports, autoBanned });
@@ -2111,26 +2437,43 @@ app.post('/api/posts/:postId/comments/:commentId/report', (req, res) => {
 
 app.post('/api/posts/:id/report', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const ipHash = hashIp(getClientIp(req));
-  if (!checkRateLimit(`rep:${ipHash}:${req.params.id}`, 1, 10 * 60 * 1000)) {
+  const rawIp = getClientIp(req);
+  const ipHash = hashIp(rawIp);
+  const devId = req._deviceId || getDeviceIdFromReq(req);
+  const hwFp = req._hwFp || getHwFpFromReq(req);
+  const authRep = getUserByToken(extractBearer(req));
+  const repKey = authRep ? `usr:${authRep.username.toLowerCase()}` : (hwFp ? `hw:${hwFp}` : (devId ? `dev:${devId}` : `ip:${ipHash}`));
+  if (!checkRateLimit(`rep:${repKey}:${req.params.id}`, 1, 24 * 3600 * 1000)) {
     return res.json({ ok: true, alreadyReported: true });
   }
   const post = posts.find((p) => p.id === req.params.id && isPostPublic(p));
   if (!post) return res.status(404).json({ error: 'Post not found.' });
+  if (!Array.isArray(post.reportedBy)) post.reportedBy = [];
+  const dupKeys = [repKey, `ip:${ipHash}`, devId ? `dev:${devId}` : '', hwFp ? `hw:${hwFp}` : ''].filter(Boolean);
+  if (dupKeys.some((k) => post.reportedBy.includes(k))) {
+    return res.json({ ok: true, alreadyReported: true });
+  }
+  post.reportedBy.push(...dupKeys);
+  if (post.reportedBy.length > 60) post.reportedBy = post.reportedBy.slice(-60);
   post.reports = (Number(post.reports) || 0) + 1;
   if (!post.isAdminPost) {
     const autoBanned = recordOffenderReportAndAutoBan({
       ipHash: post.ipHash || '',
+      ip64Hash: post.ip64Hash || '',
       ipMask: post.ipMask || '',
       deviceId: post.deviceId || '',
-      username: post.ownerUsername || ''
+      hwFp: post.hwFp || '',
+      username: post.ownerUsername || '',
+      reporterKey: hwFp ? `hw:${hwFp}` : (devId ? `dev:${devId}` : `ip:${ipHash}`)
     });
-    if (post.reports >= 3) {
+    if (post.reports >= 5) {
       if (!autoBanned) {
         applyTripleBan({
           ipHash: post.ipHash || '',
+          ip64Hash: post.ip64Hash || '',
           ipMask: post.ipMask || '',
           deviceId: post.deviceId || '',
+          hwFp: post.hwFp || '',
           username: post.ownerUsername || '',
           hours: 24
         });
@@ -2280,8 +2623,10 @@ app.get('/api/admin/posts', (req, res) => {
       reports: p.reports || 0,
       hidden: Boolean(p.hidden),
       ipHash: p.ipHash || '',
+      ip64Hash: p.ip64Hash || '',
       ipMask: p.ipMask || '',
       deviceId: p.deviceId || '',
+      hwFp: p.hwFp || '',
       ownerUsername: p.ownerUsername || ''
     }))
   });
@@ -2318,8 +2663,10 @@ app.get('/api/admin/comments', (req, res) => {
           status: c.status || 'approved',
           reports: Number(c.reports) || 0,
           ipHash: c.ipHash || '',
+          ip64Hash: c.ip64Hash || '',
           ipMask: c.ipMask || '',
           deviceId: c.deviceId || '',
+          hwFp: c.hwFp || '',
           authorUsername: c.authorUsername || '',
           createdAt: c.createdAt || 0
         });
@@ -2433,32 +2780,28 @@ app.post('/api/admin/users/:username/permaban', (req, res) => {
 
   const user = usersByUsername.get(uLower);
   const ipHash = user && user.lastIpHash ? String(user.lastIpHash) : '';
+  const ip64Hash = user && user.lastIp64Hash ? String(user.lastIp64Hash) : '';
   const ipMask = user && user.lastIpMask ? String(user.lastIpMask) : '';
   const deviceId = user && user.lastDeviceId ? String(user.lastDeviceId) : '';
+  const hwFp = user && user.lastHwFp ? String(user.lastHwFp) : '';
 
-  // Also gather any live socket IP/device info for this user
   const liveSid = onlineByUser.get(uLower);
   const liveSock = liveSid ? io.sockets.sockets.get(liveSid) : null;
   const finalIpHash = ipHash || (liveSock && liveSock.data && liveSock.data.ipHash) || '';
+  const finalIp64Hash = ip64Hash || (liveSock && liveSock.data && liveSock.data.ip64Hash) || '';
   const finalIpMask = ipMask || (liveSock && liveSock.data && liveSock.data.ipMask) || `@${uLower}`;
   const finalDevId = deviceId || (liveSock && liveSock.data && liveSock.data.deviceId) || '';
+  const finalHwFp = hwFp || (liveSock && liveSock.data && liveSock.data.hwFp) || '';
 
-  // Permanent ban (until: 0) on username + IP + Device
-  bannedIps.set(`usr:${uLower}`, { ipHash: `usr:${uLower}`, ipMask: `User @${uLower}`, until: 0 });
-  if (finalIpHash) bannedIps.set(finalIpHash, { ipHash: finalIpHash, ipMask: `${finalIpMask} (@${uLower})`, until: 0 });
-  if (finalDevId) bannedIps.set(`dev:${finalDevId}`, { ipHash: `dev:${finalDevId}`, ipMask: `Device (@${uLower})`, until: 0 });
-  saveBansToDisk(false);
-
-  // Kick live sockets matching username, IP, or device
-  for (const [, s] of io.sockets.sockets) {
-    const matchUser = liveSid && s.id === liveSid;
-    const matchIp = finalIpHash && s && s.data && s.data.ipHash === finalIpHash;
-    const matchDev = finalDevId && s && s.data && s.data.deviceId === finalDevId;
-    if (matchUser || matchIp || matchDev) {
-      try { s.emit('ip_banned'); } catch {}
-      try { s.disconnect(true); } catch {}
-    }
-  }
+  applyFullDeviceBan({
+    ipHash: finalIpHash,
+    ip64Hash: finalIp64Hash,
+    ipMask: `${finalIpMask} (@${uLower})`,
+    deviceId: finalDevId,
+    hwFp: finalHwFp,
+    username: uLower,
+    until: 0
+  });
 
   // Delete all posts & comments by this user and broadcast removals live
   let deletedPosts = 0;
@@ -2494,6 +2837,7 @@ app.post('/api/admin/users/:username/permaban', (req, res) => {
   let deletedAccount = false;
   if (user) {
     deleteUserAvatarFile(user.avatar);
+    deleteUserAvatarFile(user.cover);
     usersByUsername.delete(uLower);
     onlineByUser.delete(uLower);
     for (const [tok, sess] of sessionsByToken.entries()) {
@@ -2700,28 +3044,25 @@ app.delete('/api/admin/posts/:id', (req, res) => {
 
 app.post('/api/admin/ban', (req, res) => {
   if (!requireAdminPin(req, res)) return;
-  const ipHash = String((req.body && req.body.ipHash) || '').trim();
+  let ipHash = String((req.body && req.body.ipHash) || '').trim();
+  let ip64Hash = String((req.body && req.body.ip64Hash) || '').trim();
   const ipMask = String((req.body && req.body.ipMask) || '').trim() || ipHash;
-  const deviceId = String((req.body && req.body.deviceId) || '').trim();
+  let deviceId = String((req.body && req.body.deviceId) || '').trim();
+  let hwFp = String((req.body && req.body.hwFp) || '').trim().toLowerCase();
   const username = String((req.body && req.body.username) || '').trim().toLowerCase();
+  if (username && usersByUsername.has(username)) {
+    const uObj = usersByUsername.get(username);
+    if (!ipHash && uObj.lastIpHash) ipHash = uObj.lastIpHash;
+    if (!ip64Hash && uObj.lastIp64Hash) ip64Hash = uObj.lastIp64Hash;
+    if (!deviceId && uObj.lastDeviceId) deviceId = uObj.lastDeviceId;
+    if (!hwFp && uObj.lastHwFp) hwFp = uObj.lastHwFp;
+  }
   const isPermanent = Boolean(req.body && (req.body.permanent === true || Number(req.body.hours) === 0));
   const purgePosts = Boolean(req.body && req.body.purgePosts);
   const hours = isPermanent ? 0 : Math.max(1, Math.min(8760, Number((req.body && req.body.hours) || 24)));
-  if (!ipHash && !deviceId && !username) return res.status(400).json({ error: 'ipHash or deviceId required' });
+  if (!ipHash && !deviceId && !hwFp && !username) return res.status(400).json({ error: 'ipHash or deviceId required' });
   const until = isPermanent ? 0 : (Date.now() + hours * 3600 * 1000);
-  if (ipHash) bannedIps.set(ipHash, { ipHash, ipMask, until });
-  if (deviceId) bannedIps.set(`dev:${deviceId}`, { ipHash: `dev:${deviceId}`, ipMask: `Device (${ipMask})`, until });
-  if (username) bannedIps.set(`usr:${username}`, { ipHash: `usr:${username}`, ipMask: `User @${username}`, until });
-  saveBansToDisk(false);
-  for (const [, s] of io.sockets.sockets) {
-    const matchIp = ipHash && s && s.data && s.data.ipHash === ipHash;
-    const matchDev = deviceId && s && s.data && s.data.deviceId === deviceId;
-    const matchUser = username && onlineByUser.get(username) === s.id;
-    if (matchIp || matchDev || matchUser) {
-      try { s.emit('ip_banned'); } catch {}
-      try { s.disconnect(true); } catch {}
-    }
-  }
+  applyFullDeviceBan({ ipHash, ip64Hash, ipMask, deviceId, hwFp, username, until });
   let deletedPosts = 0;
   let deletedComments = 0;
   if (purgePosts) {
@@ -2768,7 +3109,15 @@ app.post('/api/admin/ban', (req, res) => {
 app.post('/api/admin/unban', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   const ipHash = String((req.body && req.body.ipHash) || '').trim();
+  const rec = bannedIps.get(ipHash);
+  const gid = rec && rec.groupId ? rec.groupId : '';
   bannedIps.delete(ipHash);
+  // Also remove all linked IP / IPv6/64 / Device / Hardware / User entries in the same ban group
+  if (gid) {
+    for (const [k, v] of bannedIps.entries()) {
+      if (v && v.groupId === gid) bannedIps.delete(k);
+    }
+  }
   saveBansToDisk(false);
   return res.json({ ok: true });
 });
@@ -2776,6 +3125,54 @@ app.post('/api/admin/unban', (req, res) => {
 app.get('/api/admin/bans', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   return res.json({ ok: true, bans: Array.from(bannedIps.values()) });
+});
+
+app.get('/api/admin/blocks', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const countsByBlocked = new Map();
+  for (const u of usersByUsername.values()) {
+    if (!u) continue;
+    const combined = new Set([
+      ...(Array.isArray(u.blockedUsers) ? u.blockedUsers : []),
+      ...(Array.isArray(u.blockedMsgUsers) ? u.blockedMsgUsers : [])
+    ]);
+    for (const b of combined) {
+      const k = String(b || '').toLowerCase();
+      if (k) countsByBlocked.set(k, (countsByBlocked.get(k) || 0) + 1);
+    }
+  }
+  const items = blockEvents.slice(0, 200).map((ev) => {
+    const blockerU = usersByUsername.get(String(ev.blocker || '').toLowerCase());
+    const targetLow = String(ev.blocked || '').toLowerCase();
+    const isFull = Boolean(blockerU && hasBlocked(blockerU, targetLow));
+    const isMsgOnly = Boolean(!isFull && blockerU && hasMsgBlocked(blockerU, targetLow));
+    return {
+      ...ev,
+      mode: ev.mode === 'msg' ? 'msg' : 'full',
+      active: isFull || isMsgOnly,
+      currentMode: isFull ? 'full' : (isMsgOnly ? 'msg' : ''),
+      totalBlockedByCount: countsByBlocked.get(targetLow) || 0
+    };
+  });
+  return res.json({ ok: true, total: items.length, items });
+});
+
+app.post('/api/admin/blocks/unblock', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const blockerLower = String((req.body && req.body.blocker) || '').trim().toLowerCase().replace(/^@+/, '');
+  const blockedLower = String((req.body && req.body.blocked) || '').trim().toLowerCase().replace(/^@+/, '');
+  if (!blockerLower || !blockedLower) return res.status(400).json({ error: 'blocker and blocked required' });
+  const blockerU = usersByUsername.get(blockerLower);
+  if (blockerU) {
+    if (Array.isArray(blockerU.blockedUsers)) {
+      blockerU.blockedUsers = blockerU.blockedUsers.filter((x) => String(x || '').toLowerCase() !== blockedLower);
+    }
+    if (Array.isArray(blockerU.blockedMsgUsers)) {
+      blockerU.blockedMsgUsers = blockerU.blockedMsgUsers.filter((x) => String(x || '').toLowerCase() !== blockedLower);
+    }
+    saveUsersToDisk(false);
+  }
+  return res.json({ ok: true });
 });
 
 app.get('/api/admin/multi-post-ips', (req, res) => {
@@ -2788,7 +3185,10 @@ app.get('/api/admin/multi-post-ips', (req, res) => {
     if (!rec) {
       rec = {
         ipHash: p.ipHash,
+        ip64Hash: p.ip64Hash || '',
         ipMask: p.ipMask || p.ipHash,
+        deviceId: p.deviceId || '',
+        hwFp: p.hwFp || '',
         totalPosts: 0,
         last3hPosts: 0,
         last10mPosts: 0,
@@ -2798,6 +3198,9 @@ app.get('/api/admin/multi-post-ips', (req, res) => {
       };
       byIp.set(p.ipHash, rec);
     }
+    if (!rec.ip64Hash && p.ip64Hash) rec.ip64Hash = p.ip64Hash;
+    if (!rec.deviceId && p.deviceId) rec.deviceId = p.deviceId;
+    if (!rec.hwFp && p.hwFp) rec.hwFp = p.hwFp;
     rec.totalPosts += 1;
     const ts = Number(p.createdAt) || 0;
     if (ts > rec.latestPostAt) rec.latestPostAt = ts;
@@ -2818,7 +3221,10 @@ app.get('/api/admin/multi-post-ips', (req, res) => {
     if (rec.last3hPosts >= 6 || customMin >= 2) {
       items.push({
         ipHash: rec.ipHash,
+        ip64Hash: rec.ip64Hash || '',
         ipMask: rec.ipMask,
+        deviceId: rec.deviceId || '',
+        hwFp: rec.hwFp || '',
         totalPosts: rec.totalPosts,
         last3hPosts: rec.last3hPosts,
         last10mPosts: rec.last10mPosts,
@@ -2930,13 +3336,40 @@ app.post('/api/auth/register', async (req, res) => {
   if (password.length < 6 || password.length > 64) {
     return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
   }
-  const displayName = stripInvisibleChars((req.body && req.body.displayName) || '').slice(0, 24) || username;
+  const displayName = stripInvisibleChars((req.body && req.body.displayName) || '').slice(0, 20) || username;
   if (isReservedAdminName(displayName)) {
     return res.status(400).json({ error: 'Admin বা অফিশিয়াল নাম ডিসপ্লে নাম হিসেবে ব্যবহার করা যাবে না।' });
   }
   if (needsManualReview(displayName)) {
     return res.status(400).json({ error: 'নামে অশ্লীল বা অনুপযুক্ত শব্দ ব্যবহার করা যাবে না।' });
   }
+  const regIp = getClientIp(req);
+  const regIpHash = hashIp(regIp);
+  const regIp64Hash = req._ip64Hash || hashIp64(regIp);
+  const regDevId = req._deviceId || getDeviceIdFromReq(req);
+  const regHwFp = req._hwFp || getHwFpFromReq(req);
+
+  // Stop multi-account creation from same device/hardware/IP (Max 1 new account per 24h per device/HW, Max 2 per IP)
+  const dayAgo = Date.now() - 24 * 3600 * 1000;
+  let sameDev24h = 0;
+  let sameIp24h = 0;
+  for (const existing of usersByUsername.values()) {
+    if (!existing) continue;
+    if ((existing.createdAt || 0) >= dayAgo) {
+      if ((regDevId && existing.lastDeviceId === regDevId) || (regHwFp && existing.lastHwFp === regHwFp)) {
+        sameDev24h += 1;
+      }
+      if ((regIpHash && existing.lastIpHash === regIpHash) || (regIp64Hash && existing.lastIp64Hash === regIp64Hash)) {
+        sameIp24h += 1;
+      }
+    }
+  }
+  if (sameDev24h >= 1 || sameIp24h >= 2) {
+    return res.status(429).json({
+      error: 'একই ডিভাইস থেকে ২৪ ঘণ্টায় একাধিক নতুন একাউন্ট খোলা যাবে না। আপনার আগের একাউন্টে লগইন করুন।'
+    });
+  }
+
   const avatar = normalizeAvatar(req.body && req.body.avatar, username);
   const salt = crypto.randomBytes(16).toString('hex');
   const passwordHash = await hashPasswordAsync(password, salt);
@@ -2944,11 +3377,10 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(409).json({ error: 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে—অন্য ইউজারনেম দিন।', code: 'USERNAME_TAKEN' });
   }
   const recoveryCode = generateRecoveryCode();
-  const regIp = getClientIp(req);
   const user = {
     email, username, displayName, bio: '', city: '', birthYear: null, avatar, salt, passwordHash, recoveryCode,
-    friends: [], createdAt: Date.now(),
-    lastIpHash: hashIp(regIp), lastIpMask: maskIp(regIp), lastDeviceId: getDeviceIdFromReq(req)
+    friends: [], dmReadAt: {}, createdAt: Date.now(),
+    lastIpHash: regIpHash, lastIp64Hash: regIp64Hash, lastIpMask: maskIp(regIp), lastDeviceId: regDevId, lastHwFp: regHwFp
   };
   usersByUsername.set(lower, user);
   const token = crypto.randomBytes(32).toString('hex');
@@ -2998,9 +3430,12 @@ app.post('/api/auth/login', async (req, res) => {
   }
   const loginIp = getClientIp(req);
   user.lastIpHash = hashIp(loginIp);
+  user.lastIp64Hash = req._ip64Hash || hashIp64(loginIp);
   user.lastIpMask = maskIp(loginIp);
-  const loginDev = getDeviceIdFromReq(req);
+  const loginDev = req._deviceId || getDeviceIdFromReq(req);
   if (loginDev) user.lastDeviceId = loginDev;
+  const loginHw = req._hwFp || getHwFpFromReq(req);
+  if (loginHw) user.lastHwFp = loginHw;
   const token = crypto.randomBytes(32).toString('hex');
   sessionsByToken.set(token, { usernameLower: resolvedLower, createdAt: Date.now() });
   saveUsersToDisk(false);
@@ -3027,11 +3462,14 @@ app.post('/api/auth/sync', (req, res) => {
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   const syncIp = getClientIp(req);
   user.lastIpHash = hashIp(syncIp);
+  user.lastIp64Hash = req._ip64Hash || hashIp64(syncIp);
   user.lastIpMask = maskIp(syncIp);
-  const syncDev = getDeviceIdFromReq(req);
+  const syncDev = req._deviceId || getDeviceIdFromReq(req);
   if (syncDev) user.lastDeviceId = syncDev;
+  const syncHw = req._hwFp || getHwFpFromReq(req);
+  if (syncHw) user.lastHwFp = syncHw;
   if (req.body && typeof req.body.displayName === 'string') {
-    const cleanDn = stripInvisibleChars(req.body.displayName).slice(0, 24) || user.username;
+    const cleanDn = stripInvisibleChars(req.body.displayName).slice(0, 20) || user.username;
     if (isReservedAdminName(cleanDn)) {
       return res.status(400).json({ error: 'Admin বা অফিশিয়াল নাম ব্যবহার করা যাবে না।' });
     }
@@ -3084,6 +3522,15 @@ app.post('/api/auth/sync', (req, res) => {
   } else if (req.body && (req.body.avatar === 'boy' || req.body.avatar === 'girl')) {
     deleteUserAvatarFile(user.avatar);
     user.avatar = req.body.avatar;
+  }
+  if (req.body && typeof req.body.coverData === 'string' && req.body.coverData) {
+    const savedCv = saveUserImage(req.body.coverData, 'cv');
+    if (savedCv.error) return res.status(400).json({ error: savedCv.error });
+    deleteUserAvatarFile(user.cover);
+    user.cover = savedCv.url;
+  } else if (req.body && req.body.cover === '') {
+    deleteUserAvatarFile(user.cover);
+    user.cover = '';
   }
   const activeSid = onlineByUser.get(user.username.toLowerCase());
   if (activeSid && chatUsers.has(activeSid)) {
@@ -3214,6 +3661,7 @@ app.get('/api/users/directory', (req, res) => {
   for (const u of usersByUsername.values()) {
     const uLower = u.username.toLowerCase();
     if (uLower === viewerLower) continue;
+    if (isMutuallyBlocked(viewer, u)) continue;
     if (q) {
       const hay = `${u.username} ${u.displayName || ''} ${u.city || ''}`.toLowerCase();
       if (!hay.includes(q)) continue;
@@ -3268,8 +3716,10 @@ app.get('/api/users/search', (req, res) => {
   if (rawQ.length < 2) {
     return res.json({ ok: true, users: [] });
   }
+  const searchViewer = getUserByToken(extractBearer(req));
   const matches = [];
   for (const u of usersByUsername.values()) {
+    if (searchViewer && isMutuallyBlocked(searchViewer, u)) continue;
     const uname = String(u.username || '').toLowerCase();
     const dname = String(u.displayName || '').toLowerCase();
     const city = String(u.city || '').toLowerCase();
@@ -3304,6 +3754,10 @@ app.get('/api/users/:username', (req, res) => {
 
   const viewer = getUserByToken(extractBearer(req));
   const viewerLower = viewer ? viewer.username.toLowerCase() : '';
+  const isFullBlockedByViewer = Boolean(viewer && hasBlocked(viewer, targetLower));
+  const isMsgBlockedByViewer = Boolean(!isFullBlockedByViewer && viewer && hasMsgBlocked(viewer, targetLower));
+  const blockMode = isFullBlockedByViewer ? 'full' : (isMsgBlockedByViewer ? 'msg' : '');
+  const isBlockedByTarget = Boolean(viewer && hasBlocked(target, viewerLower));
   let relation = 'none';
   if (viewer) {
     if (viewerLower === targetLower) relation = 'self';
@@ -3312,17 +3766,23 @@ app.get('/api/users/:username', (req, res) => {
     else if (Array.isArray(viewer.incomingRequests) && viewer.incomingRequests.some((r) => r.username.toLowerCase() === targetLower)) relation = 'incoming';
   }
   const online = isDisplayOnline(targetLower);
-  const memberPosts = posts
-    .filter((p) => p.ownerUsername === targetLower && isPostPublic(p))
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const memberPosts = (isFullBlockedByViewer || isBlockedByTarget)
+    ? []
+    : posts
+      .filter((p) => p.ownerUsername === targetLower && isPostPublic(p))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   return res.json({
     ok: true,
     relation,
+    isBlocked: Boolean(blockMode),
+    blockMode,
+    blockedMe: isBlockedByTarget,
     profile: {
       username: target.username,
       displayName: target.displayName || target.username,
       avatar: normalizeAvatar(target.avatar, target.username),
+      cover: normalizeCover(target.cover),
       city: target.city || '',
       bio: target.bio || '',
       online,
@@ -3334,6 +3794,67 @@ app.get('/api/users/:username', (req, res) => {
   });
 });
 
+app.post('/api/users/:username/block', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const viewer = getUserByToken(extractBearer(req));
+  if (!viewer) return res.status(401).json({ error: 'লগইন করুন।' });
+  const targetLower = String(req.params.username || '').trim().toLowerCase().replace(/^@+/, '');
+  const myLower = viewer.username.toLowerCase();
+  if (!targetLower || targetLower === myLower) return res.status(400).json({ error: 'সঠিক ইউজার পাওয়া যায়নি।' });
+  const target = usersByUsername.get(targetLower);
+  if (!target) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+
+  const mode = String((req.body && req.body.mode) || 'full').toLowerCase() === 'msg' ? 'msg' : 'full';
+  if (!Array.isArray(viewer.blockedUsers)) viewer.blockedUsers = [];
+  if (!Array.isArray(viewer.blockedMsgUsers)) viewer.blockedMsgUsers = [];
+
+  if (mode === 'msg') {
+    viewer.blockedUsers = viewer.blockedUsers.filter((x) => String(x || '').toLowerCase() !== targetLower);
+    if (!viewer.blockedMsgUsers.includes(targetLower)) {
+      viewer.blockedMsgUsers.unshift(targetLower);
+      if (viewer.blockedMsgUsers.length > 300) viewer.blockedMsgUsers.length = 300;
+    }
+  } else {
+    viewer.blockedMsgUsers = viewer.blockedMsgUsers.filter((x) => String(x || '').toLowerCase() !== targetLower);
+    if (!viewer.blockedUsers.includes(targetLower)) {
+      viewer.blockedUsers.unshift(targetLower);
+      if (viewer.blockedUsers.length > 300) viewer.blockedUsers.length = 300;
+    }
+    // Remove mutual friendship & pending friend requests on Full Block
+    if (Array.isArray(viewer.friends)) viewer.friends = viewer.friends.filter((f) => f && f.username.toLowerCase() !== targetLower);
+    if (Array.isArray(target.friends)) target.friends = target.friends.filter((f) => f && f.username.toLowerCase() !== myLower);
+    if (Array.isArray(viewer.incomingRequests)) viewer.incomingRequests = viewer.incomingRequests.filter((r) => r && r.username.toLowerCase() !== targetLower);
+    if (Array.isArray(target.incomingRequests)) target.incomingRequests = target.incomingRequests.filter((r) => r && r.username.toLowerCase() !== myLower);
+  }
+
+  blockEvents.unshift({
+    id: `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    blocker: viewer.username,
+    blockerName: viewer.displayName || viewer.username,
+    blocked: target.username,
+    blockedName: target.displayName || target.username,
+    mode,
+    createdAt: Date.now()
+  });
+  if (blockEvents.length > 500) blockEvents.length = 500;
+  saveBlocksLogToDisk(false);
+  saveUsersToDisk(false);
+  return res.json({ ok: true, blocked: true, blockMode: mode, user: toPublicUser(viewer) });
+});
+
+app.post('/api/users/:username/unblock', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const viewer = getUserByToken(extractBearer(req));
+  if (!viewer) return res.status(401).json({ error: 'লগইন করুন।' });
+  const targetLower = String(req.params.username || '').trim().toLowerCase().replace(/^@+/, '');
+  if (!Array.isArray(viewer.blockedUsers)) viewer.blockedUsers = [];
+  if (!Array.isArray(viewer.blockedMsgUsers)) viewer.blockedMsgUsers = [];
+  viewer.blockedUsers = viewer.blockedUsers.filter((x) => String(x || '').toLowerCase() !== targetLower);
+  viewer.blockedMsgUsers = viewer.blockedMsgUsers.filter((x) => String(x || '').toLowerCase() !== targetLower);
+  saveUsersToDisk(false);
+  return res.json({ ok: true, blocked: false, blockMode: '', user: toPublicUser(viewer) });
+});
+
 app.post('/api/friends/request', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const viewer = getUserByToken(extractBearer(req));
@@ -3343,6 +3864,9 @@ app.post('/api/friends/request', (req, res) => {
   const viewerLower = viewer.username.toLowerCase();
   if (!target || targetLower === viewerLower) {
     return res.status(400).json({ error: 'সঠিক ইউজার পাওয়া যায়নি।' });
+  }
+  if (isMutuallyBlocked(viewer, target)) {
+    return res.status(403).json({ error: 'এই ইউজারকে ফ্রেন্ড রিকোয়েস্ট পাঠানো যাবে না (ব্লক করা আছে)।' });
   }
   if (areFriends(viewer, targetLower)) {
     return res.json({ ok: true, relation: 'friend', friends: viewer.friends });
@@ -3434,6 +3958,76 @@ app.post('/api/friends/respond', (req, res) => {
   return res.json({ ok: true, user: toPublicUser(viewer) });
 });
 
+// Messenger-style DM Inbox: shows ONLY friends who have DM conversations OR became friends via 1-on-1 chat
+app.get('/api/dm-inbox', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = getUserByToken(extractBearer(req));
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const myLower = user.username.toLowerCase();
+  const readMap = (user.dmReadAt && typeof user.dmReadAt === 'object') ? user.dmReadAt : {};
+  const threadsByUser = new Map();
+  let totalUnread = 0;
+
+  for (const [pairKey, msgs] of dmsByPair.entries()) {
+    if (!Array.isArray(msgs) || msgs.length === 0) continue;
+    const parts = String(pairKey).split('::');
+    if (parts.length !== 2) continue;
+    let otherLower = '';
+    if (parts[0] === myLower) otherLower = parts[1];
+    else if (parts[1] === myLower) otherLower = parts[0];
+    if (!otherLower || otherLower === myLower) continue;
+    if (!areFriends(user, otherLower)) continue;
+    if (hasMsgBlocked(user, otherLower)) continue;
+
+    const otherUser = usersByUsername.get(otherLower);
+    const lastMsg = msgs[msgs.length - 1];
+    if (!lastMsg) continue;
+    const lastReadTs = Number(readMap[otherLower]) || 0;
+    let unreadCount = 0;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (!m) continue;
+      if ((m.ts || 0) <= lastReadTs) break;
+      if (String(m.from || '').toLowerCase() !== myLower) unreadCount += 1;
+    }
+    totalUnread += unreadCount;
+    threadsByUser.set(otherLower, {
+      username: otherUser ? otherUser.username : otherLower,
+      displayName: otherUser ? (otherUser.displayName || otherUser.username) : (lastMsg.fromDisplayName || otherLower),
+      avatar: otherUser ? normalizeAvatar(otherUser.avatar, otherUser.username) : normalizeAvatar('', otherLower),
+      online: otherUser ? isDisplayOnline(otherLower) : false,
+      isFriend: true,
+      lastText: String(lastMsg.text || '').slice(0, 120),
+      lastFromMe: String(lastMsg.from || '').toLowerCase() === myLower,
+      lastTs: Number(lastMsg.ts) || 0,
+      unreadCount
+    });
+  }
+
+  // Also include friends who became friends directly from 1-on-1 Random Chat even before their first DM
+  for (const f of (Array.isArray(user.friends) ? user.friends : [])) {
+    if (!f || !f.fromChat || !f.username) continue;
+    const fLow = String(f.username).toLowerCase();
+    if (threadsByUser.has(fLow) || hasMsgBlocked(user, fLow)) continue;
+    const otherUser = usersByUsername.get(fLow);
+    if (!otherUser) continue;
+    threadsByUser.set(fLow, {
+      username: otherUser.username,
+      displayName: otherUser.displayName || otherUser.username,
+      avatar: normalizeAvatar(otherUser.avatar, otherUser.username),
+      online: isDisplayOnline(fLow),
+      isFriend: true,
+      lastText: 'চ্যাট থেকে বন্ধু হয়েছেন — মেসেজ দিন',
+      lastFromMe: false,
+      lastTs: Number(f.addedAt) || 0,
+      unreadCount: 0
+    });
+  }
+
+  const threads = Array.from(threadsByUser.values()).sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
+  return res.json({ ok: true, totalUnread, threads: threads.slice(0, 120) });
+});
+
 app.get('/api/dm/:username', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const user = getUserByToken(extractBearer(req));
@@ -3443,11 +4037,16 @@ app.get('/api/dm/:username', (req, res) => {
   if (!targetUser || targetLower === user.username.toLowerCase()) {
     return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
   }
+  if (!user.dmReadAt || typeof user.dmReadAt !== 'object') user.dmReadAt = {};
+  user.dmReadAt[targetLower] = Date.now();
+  saveUsersToDisk(false);
   const key = dmPairKey(user.username, targetLower);
   const messages = dmsByPair.get(key) || [];
-  const isOnline = isDisplayOnline(targetLower);
+  const dmBlocked = isMsgBlockedBetween(user, targetUser);
+  const isOnline = dmBlocked ? false : isDisplayOnline(targetLower);
   return res.json({
     ok: true,
+    blocked: dmBlocked,
     friend: { username: targetUser.username, displayName: targetUser.displayName || targetUser.username, avatar: normalizeAvatar(targetUser.avatar, targetUser.username), online: isOnline },
     messages: messages.slice(-80)
   });
@@ -3461,6 +4060,9 @@ app.post('/api/dm/:username', (req, res) => {
   const targetUser = usersByUsername.get(targetLower);
   if (!targetUser || targetLower === user.username.toLowerCase()) {
     return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+  }
+  if (isMsgBlockedBetween(user, targetUser)) {
+    return res.status(403).json({ error: 'এই ইউজারকে মেসেজ পাঠানো যাবে না (মেসেজ ব্লক করা আছে)।' });
   }
   const text = String((req.body && req.body.text) || '').trim().slice(0, 800);
   if (!text) return res.status(400).json({ error: 'মেসেজ লিখুন।' });
@@ -3484,6 +4086,9 @@ app.post('/api/dm/:username', (req, res) => {
     reactions: {},
     ts: Date.now()
   };
+  if (!user.dmReadAt || typeof user.dmReadAt !== 'object') user.dmReadAt = {};
+  user.dmReadAt[targetLower] = Date.now();
+  saveUsersToDisk(false);
   const key = dmPairKey(user.username, targetLower);
   const list = dmsByPair.get(key) || [];
   list.push(msg);
@@ -3519,6 +4124,10 @@ app.post('/api/dm/:username/react', (req, res) => {
   const user = getUserByToken(extractBearer(req));
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   const targetLower = String(req.params.username || '').trim().toLowerCase();
+  const targetUser = usersByUsername.get(targetLower);
+  if (targetUser && isMsgBlockedBetween(user, targetUser)) {
+    return res.status(403).json({ error: 'ব্লক করা ইউজারের সাথে রিঅ্যাকশন দেওয়া যাবে না।' });
+  }
   const msgId = String((req.body && req.body.msgId) || '').trim();
   const emoji = String((req.body && req.body.emoji) || '').trim().slice(0, 8);
   const allowed = new Set(['', '❤️', '😂', '😮', '😢', '👍']);
@@ -3551,15 +4160,18 @@ app.post('/api/dm/:username/report', (req, res) => {
   const list = (dmsByPair.get(key) || []).slice(-10).map((m) => `${m.from}: ${m.text}`);
   const targetSid = onlineByUser.get(targetLower);
   const targetSock = targetSid ? io.sockets.sockets.get(targetSid) : null;
-  const reportedIpHash = (targetSock && targetSock.data && targetSock.data.ipHash) || '';
-  const reportedIpMask = (targetSock && targetSock.data && targetSock.data.ipMask) || `@${targetUser.username}`;
-  const reportedDeviceId = (targetSock && targetSock.data && targetSock.data.deviceId) || '';
+  const reportedIpHash = (targetSock && targetSock.data && targetSock.data.ipHash) || targetUser.lastIpHash || '';
+  const reportedIp64Hash = (targetSock && targetSock.data && targetSock.data.ip64Hash) || targetUser.lastIp64Hash || '';
+  const reportedIpMask = (targetSock && targetSock.data && targetSock.data.ipMask) || targetUser.lastIpMask || `@${targetUser.username}`;
+  const reportedDeviceId = (targetSock && targetSock.data && targetSock.data.deviceId) || targetUser.lastDeviceId || '';
+  const reportedHwFp = (targetSock && targetSock.data && targetSock.data.hwFp) || targetUser.lastHwFp || '';
   addChatReport({
     type: 'user_report',
     reason,
     reportedIpHash,
     reportedIpMask,
     reportedDeviceId,
+    reportedHwFp,
     reportedUsername: targetUser.username,
     reporterUsername: user.username,
     snippet: list[list.length - 1] || reason,
@@ -3567,9 +4179,12 @@ app.post('/api/dm/:username/report', (req, res) => {
   });
   recordOffenderReportAndAutoBan({
     ipHash: reportedIpHash,
+    ip64Hash: reportedIp64Hash,
     ipMask: reportedIpMask,
     deviceId: reportedDeviceId,
-    username: targetUser.username
+    hwFp: reportedHwFp,
+    username: targetUser.username,
+    reporterKey: `usr:${user.username.toLowerCase()}`
   });
   return res.json({ ok: true });
 });
@@ -3787,7 +4402,10 @@ function leaveChatRoom(sid, notify = true) {
   if (sock) sock.leave(roomId);
   st.roomId = null;
   st.partnerId = null;
-  st.lastPartnerId = partnerId || st.lastPartnerId;
+  if (partnerId) {
+    st.lastPartnerId = partnerId;
+    st.lastPartnerAt = Date.now();
+  }
   chatRooms.delete(roomId);
 
   if (partnerId) {
@@ -3801,22 +4419,23 @@ function leaveChatRoom(sid, notify = true) {
       pSt.roomId = null;
       pSt.partnerId = null;
       pSt.lastPartnerId = sid;
+      pSt.lastPartnerAt = Date.now();
     }
   }
   broadcastChatStats();
 }
 
-function addMutualFriends(lowerA, lowerB) {
+function addMutualFriends(lowerA, lowerB, fromChat = false) {
   const uA = usersByUsername.get(lowerA);
   const uB = usersByUsername.get(lowerB);
   if (!uA || !uB || lowerA === lowerB) return;
   if (!Array.isArray(uA.friends)) uA.friends = [];
   if (!Array.isArray(uB.friends)) uB.friends = [];
   if (!uA.friends.some((f) => f.username.toLowerCase() === lowerB)) {
-    uA.friends.unshift({ username: uB.username, displayName: uB.displayName || uB.username, avatar: normalizeAvatar(uB.avatar, uB.username), addedAt: Date.now() });
+    uA.friends.unshift({ username: uB.username, displayName: uB.displayName || uB.username, avatar: normalizeAvatar(uB.avatar, uB.username), fromChat: Boolean(fromChat), addedAt: Date.now() });
   }
   if (!uB.friends.some((f) => f.username.toLowerCase() === lowerA)) {
-    uB.friends.unshift({ username: uA.username, displayName: uA.displayName || uA.username, avatar: normalizeAvatar(uA.avatar, uA.username), addedAt: Date.now() });
+    uB.friends.unshift({ username: uA.username, displayName: uA.displayName || uA.username, avatar: normalizeAvatar(uA.avatar, uA.username), fromChat: Boolean(fromChat), addedAt: Date.now() });
   }
   saveUsersToDisk(false);
 }
@@ -3833,13 +4452,26 @@ function getSocketIp(socket) {
 io.on('connection', (socket) => {
   const sockRawIp = getSocketIp(socket);
   const sockIpHash = hashIp(sockRawIp);
+  const sockIp64Hash = hashIp64(sockRawIp);
   const sockDevId = getDeviceIdFromSocket(socket);
+  const sockHwFp = getHwFpFromSocket(socket);
+  const sockCookie = socket && socket.handshake && socket.handshake.headers && socket.handshake.headers.cookie;
   socket.data = socket.data || {};
   socket.data.ipHash = sockIpHash;
+  socket.data.ip64Hash = sockIp64Hash;
   socket.data.ipMask = maskIp(sockRawIp);
   socket.data.deviceId = sockDevId;
-  if (isBannedAny(sockIpHash, sockDevId, '')) {
-    try { socket.emit('ip_banned'); } catch {}
+  socket.data.hwFp = sockHwFp;
+  const sockBan = findActiveBanRecord({
+    ipHash: sockIpHash,
+    ip64Hash: sockIp64Hash,
+    deviceId: sockDevId,
+    hwFp: sockHwFp,
+    usernameLower: '',
+    cookieHeader: sockCookie
+  });
+  if (sockBan) {
+    try { socket.emit('ip_banned', { until: Number(sockBan.until) || 0 }); } catch {}
     try { socket.disconnect(true); } catch {}
     return;
   }
@@ -3893,6 +4525,23 @@ io.on('connection', (socket) => {
       return;
     }
     const lower = user.username.toLowerCase();
+    const uBan = findActiveBanRecord({
+      ipHash: sockIpHash,
+      ip64Hash: sockIp64Hash,
+      deviceId: sockDevId,
+      hwFp: sockHwFp,
+      usernameLower: lower,
+      cookieHeader: sockCookie
+    });
+    if (uBan) {
+      try { socket.emit('ip_banned', { until: Number(uBan.until) || 0 }); } catch {}
+      try { socket.disconnect(true); } catch {}
+      return;
+    }
+    if (sockIpHash) user.lastIpHash = sockIpHash;
+    if (sockIp64Hash) user.lastIp64Hash = sockIp64Hash;
+    if (sockDevId) user.lastDeviceId = sockDevId;
+    if (sockHwFp) user.lastHwFp = sockHwFp;
     chatUsers.set(socket.id, {
       isGuest: false,
       usernameLower: lower,
@@ -3902,6 +4551,7 @@ io.on('connection', (socket) => {
       roomId: prev ? prev.roomId : null,
       partnerId: prev ? prev.partnerId : null,
       lastPartnerId: prev ? prev.lastPartnerId : null,
+      lastPartnerAt: prev ? prev.lastPartnerAt : 0,
       msgTs: prev ? prev.msgTs : []
     });
     onlineByUser.set(lower, socket.id);
@@ -3934,9 +4584,21 @@ io.on('connection', (socket) => {
     let bestIdx = -1;
     let bestScore = -1;
     let bestCommon = [];
+    const nowMatchTs = Date.now();
     for (let i = 0; i < chatQueue.length; i++) {
       const c = chatQueue[i];
       if (c.socketId === socket.id || (!st.isGuest && c.usernameLower === st.usernameLower) || !io.sockets.sockets.has(c.socketId)) continue;
+      // Never match two users who have Full-Blocked each other
+      const cSt = chatUsers.get(c.socketId);
+      if (!st.isGuest && cSt && !cSt.isGuest) {
+        const uMeChk = usersByUsername.get(st.usernameLower);
+        const uCandChk = usersByUsername.get(cSt.usernameLower);
+        if (uMeChk && uCandChk && isMutuallyBlocked(uMeChk, uCandChk)) continue;
+      }
+      // Do not immediately re-match the exact same partner right after pressing Next (45s cooldown)
+      const recentlySkippedMe = c.socketId === st.lastPartnerId && (nowMatchTs - (st.lastPartnerAt || 0)) < 45000;
+      const recentlySkippedByThem = cSt && cSt.lastPartnerId === socket.id && (nowMatchTs - (cSt.lastPartnerAt || 0)) < 45000;
+      if (recentlySkippedMe || recentlySkippedByThem) continue;
       let score = 1;
       if (c.socketId !== st.lastPartnerId) score += 2;
       if (region === 'all' || c.region === 'all' || c.region === region) score += 3;
@@ -4111,14 +4773,17 @@ io.on('connection', (socket) => {
     const room = st.roomId ? chatRooms.get(st.roomId) : null;
     const reason = String((payload && payload.reason) || 'User reported chat partner').trim().slice(0, 140);
     const pIpHash = (pSock && pSock.data && pSock.data.ipHash) || '';
+    const pIp64Hash = (pSock && pSock.data && pSock.data.ip64Hash) || '';
     const pIpMask = (pSock && pSock.data && pSock.data.ipMask) || (pSock ? maskIp(getSocketIp(pSock)) : 'unknown');
     const pDevId = (pSock && pSock.data && pSock.data.deviceId) || '';
+    const pHwFp = (pSock && pSock.data && pSock.data.hwFp) || '';
     addChatReport({
       type: 'user_report',
       reason,
       reportedIpHash: pIpHash,
       reportedIpMask: pIpMask,
       reportedDeviceId: pDevId,
+      reportedHwFp: pHwFp,
       reportedUsername: (pSt && pSt.username) || '',
       reporterUsername: st.username || 'Guest',
       snippet: (room && room.history && room.history.length) ? room.history[room.history.length - 1] : reason,
@@ -4126,9 +4791,12 @@ io.on('connection', (socket) => {
     });
     recordOffenderReportAndAutoBan({
       ipHash: pIpHash,
+      ip64Hash: pIp64Hash,
       ipMask: pIpMask,
       deviceId: pDevId,
-      username: (pSt && pSt.username) || ''
+      hwFp: pHwFp,
+      username: (pSt && pSt.username) || '',
+      reporterKey: sockHwFp ? `hw:${sockHwFp}` : (sockDevId ? `dev:${sockDevId}` : `ip:${sockIpHash}`)
     });
     socket.emit('chat_notice', { text: '🚩 রিপোর্ট অ্যাডমিনের কাছে পাঠানো হয়েছে—ধন্যবাদ!' });
   });
@@ -4178,7 +4846,7 @@ io.on('connection', (socket) => {
     const pSt = chatUsers.get(st.partnerId);
     const pSock = io.sockets.sockets.get(st.partnerId);
     if (!pSt || pSt.isGuest || !pSock) return;
-    addMutualFriends(st.usernameLower, pSt.usernameLower);
+    addMutualFriends(st.usernameLower, pSt.usernameLower, true);
     const uMe = usersByUsername.get(st.usernameLower);
     const uPartner = usersByUsername.get(pSt.usernameLower);
     socket.emit('friend_accepted', {
@@ -4213,6 +4881,9 @@ io.on('connection', (socket) => {
     const st = requireSocketAuth();
     if (!st) return;
     const targetLower = String(payload.username || '').trim().toLowerCase();
+    const uMe = usersByUsername.get(st.usernameLower);
+    const uTarget = usersByUsername.get(targetLower);
+    if (uMe && uTarget && isMsgBlockedBetween(uMe, uTarget)) return;
     const targetSid = onlineByUser.get(targetLower);
     const targetSock = targetSid ? io.sockets.sockets.get(targetSid) : null;
     if (!targetSock || targetSid === socket.id) {
@@ -4227,6 +4898,9 @@ io.on('connection', (socket) => {
     const st = requireSocketAuth();
     if (!st) return;
     const fromLower = String(payload.username || '').trim().toLowerCase();
+    const uMe = usersByUsername.get(st.usernameLower);
+    const uFrom = usersByUsername.get(fromLower);
+    if (uMe && uFrom && isMsgBlockedBetween(uMe, uFrom)) return;
     const fromSid = onlineByUser.get(fromLower);
     const fromSock = fromSid ? io.sockets.sockets.get(fromSid) : null;
     const fromSt = fromSid ? chatUsers.get(fromSid) : null;

@@ -1,8 +1,8 @@
-const CACHE_NAME = 'twostrangersplus-shell-v61';
+const CACHE_NAME = 'twostrangersplus-shell-v62';
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=59',
-  '/app.js?v=61',
+  '/styles.css?v=62',
+  '/app.js?v=62',
   '/favicon.svg',
   '/bn-digits.woff2',
   '/icon-192.png',
@@ -45,11 +45,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for Homepage App Shell ('/') so users ALWAYS get fresh updates immediately (offline fallback to cache)
+  // Network-first for Homepage App Shell ('/') so banned devices immediately receive 403 and purge cache!
   if (url.pathname === '/' && !url.search) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
-        fetch(new Request(req.url, { cache: 'no-store' })).then((res) => {
+        fetch(new Request(req.url, { cache: 'no-store', credentials: 'same-origin' })).then((res) => {
+          if (res && res.status === 403) {
+            cache.delete('/');
+            return res;
+          }
           if (res && res.ok) cache.put('/', res.clone());
           return res;
         }).catch(() => cache.match('/'))

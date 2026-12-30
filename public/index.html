@@ -99,7 +99,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="preload" as="font" type="font/woff2" href="/bn-digits.woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css?v=59" />
+  <link rel="stylesheet" href="/styles.css?v=62" />
 </head>
 <body data-initial-post="">
   <!-- Crisp Vector Icon Sprite -->
@@ -507,7 +507,9 @@
 
     <div id="friendsMemberBox" class="profile-shell hidden">
       <!-- Profile Header Card -->
-      <div class="profile-head-card">
+      <div class="profile-head-card has-cover">
+        <div class="profile-head-cover" id="profileHeadCover"></div>
+        <div class="profile-head-inner">
         <div class="profile-top-row">
           <div class="profile-identity">
             <div class="profile-av-lg" id="profileAvatar"></div>
@@ -518,8 +520,7 @@
             </div>
           </div>
           <div class="profile-head-actions">
-            <button type="button" id="quickEditProfileBtn" class="btn-outline sm" data-i18n="editProfileBtn">এডিট</button>
-            <button type="button" id="logoutBtn" class="btn-ghost" data-i18n="logoutBtn">লগআউট</button>
+            <button type="button" id="quickEditProfileBtn" class="btn-outline sm" data-i18n="ptabSettings">⚙️ সেটিংস</button>
           </div>
         </div>
         <p id="profileBioText" class="profile-bio hidden"></p>
@@ -528,18 +529,30 @@
           <div class="pstat"><strong id="profileStatFriends">0</strong><span data-i18n="statFriends">বন্ধু</span></div>
           <div class="pstat"><strong id="profileStatSupport">0</strong><span data-i18n="statSupport">রিঅ্যাকশন</span></div>
         </div>
+        </div>
       </div>
 
       <!-- Profile Sub-Tabs -->
       <div class="profile-tabs" role="tablist">
-        <button type="button" class="ptab-btn active" data-ptab="friends" data-i18n="ptabFriends">বন্ধু</button>
-        <button type="button" class="ptab-btn" data-ptab="members" data-i18n="ptabMembers">বন্ধুরা</button>
         <button type="button" class="ptab-btn" data-ptab="posts" data-i18n="ptabPosts">পোস্ট</button>
-        <button type="button" class="ptab-btn" data-ptab="settings" data-i18n="ptabSettings">সেটিংস</button>
+        <button type="button" class="ptab-btn active" data-ptab="inbox"><span data-i18n="ptabInbox">ইনবক্স</span><span id="ptabInboxBadge" class="ptab-badge hidden">0</span></button>
+        <button type="button" class="ptab-btn" data-ptab="friends" data-i18n="ptabFriends">বন্ধু</button>
+        <button type="button" class="ptab-btn" data-ptab="members" data-i18n="ptabMembers">বন্ধুরা</button>
+      </div>
+
+      <!-- Sub-Tab 0: Messenger-Style DM Inbox (All Conversations) -->
+      <div id="ptabInboxPane" class="ptab-pane">
+        <div class="members-toolbar">
+          <input type="search" id="inboxSearchInput" class="text-input sm" placeholder="ইনবক্সে নাম বা মেসেজ খুঁজুন..." autocomplete="off" />
+        </div>
+        <div id="inboxListBox" class="inbox-list"></div>
+        <div id="inboxEmptyBox" class="empty-state hidden">
+          <p data-i18n="noInboxYet">এখনো কোনো বন্ধুর সাথে ইনবক্স চ্যাট নেই—আপনার বন্ধুদের মেসেজ দিন অথবা ১-অন-১ চ্যাট থেকে বন্ধু বানালেই এখানে চলে আসবে!</p>
+        </div>
       </div>
 
       <!-- Sub-Tab 1: Friends List & Incoming Requests -->
-      <div id="ptabFriendsPane" class="ptab-pane">
+      <div id="ptabFriendsPane" class="ptab-pane hidden">
         <div id="incomingRequestsBox" class="incoming-reqs hidden"></div>
         <div id="friendsListBox" class="friends-list"></div>
         <div id="friendsEmptyBox" class="empty-state hidden">
@@ -588,8 +601,20 @@
             <div id="avatarUploadMeta" class="safety-note hidden" style="color:var(--accent-text);font-weight:600;"></div>
           </div>
           <div class="field-group">
-            <label class="field-label" for="editDisplayName">ডিসপ্লে নাম</label>
-            <input type="text" id="editDisplayName" class="text-input" maxlength="24" placeholder="আপনার নাম" required />
+            <label class="field-label">কভার ফটো (অটো ১০০ KB-এর নিচে কম্প্রেস হবে)</label>
+            <div class="cover-upload-box">
+              <div class="cover-preview-bar" id="settingsCoverPreview"></div>
+              <div class="cover-upload-acts">
+                <button type="button" class="btn-outline sm" id="uploadCoverBtn">🖼️ কভার ফটো দিন</button>
+                <button type="button" class="btn-ghost hidden" id="clearCoverBtn" style="color:var(--danger);font-size:0.8rem;">মুছুন</button>
+                <input type="file" id="profileCoverFile" accept="image/*" class="hidden" />
+              </div>
+              <div id="coverUploadMeta" class="safety-note hidden" style="color:var(--accent-text);font-weight:600;"></div>
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="editDisplayName">ডিসপ্লে নাম (সর্বোচ্চ ২০ অক্ষর)</label>
+            <input type="text" id="editDisplayName" class="text-input" maxlength="20" placeholder="আপনার নাম" required />
           </div>
           <div class="field-group">
             <label class="field-label" for="editCity">শহর / এলাকা (ঐচ্ছিক)</label>
@@ -630,6 +655,19 @@
           <p id="changePassErr" class="error-msg hidden"></p>
           <button type="submit" class="btn-outline sm" data-i18n="changePassBtn">পাসওয়ার্ড আপডেট করুন</button>
         </form>
+
+        <div id="blockedUsersCard" class="settings-card hidden">
+          <h3>🚫 ব্লক করা ইউজার</h3>
+          <div id="blockedUsersList" class="friends-list"></div>
+        </div>
+
+        <div class="settings-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div>
+            <strong style="font-size:0.9rem;color:var(--heading);">একাউন্ট থেকে বের হন</strong>
+            <div style="font-size:0.78rem;color:var(--muted);">যেকোনো সময় আবার লগইন করতে পারবেন</div>
+          </div>
+          <button type="button" id="logoutBtn" class="btn-outline sm" data-i18n="logoutBtn" style="color:var(--danger);border-color:rgba(239,68,68,0.4);">লগআউট</button>
+        </div>
       </div>
     </div>
   </section>
@@ -788,10 +826,17 @@
         </div>
         <div id="detailReactions" class="react-row"></div>
         <div class="comments-section">
-          <h3 class="comments-heading">
-            <span data-i18n="adviceHeading">পরামর্শ ও সহানুভূতি</span>
-            <span class="count-pill" id="detailCommentCount">0</span>
-          </h3>
+          <div class="comments-head-row">
+            <h3 class="comments-heading">
+              <span data-i18n="adviceHeading">পরামর্শ ও সহানুভূতি</span>
+              <span class="count-pill" id="detailCommentCount">0</span>
+            </h3>
+            <select id="commentSortSelect" class="cmt-sort-select" aria-label="Sort comments">
+              <option value="newest">নতুনগুলো আগে</option>
+              <option value="relevant">সবচেয়ে জনপ্রিয়</option>
+              <option value="oldest">পুরনোগুলো আগে</option>
+            </select>
+          </div>
           <form id="commentForm" class="comment-form" autocomplete="off">
             <div id="replyIndicatorBar" class="reply-indicator hidden">
               <span id="replyIndicatorText">রিপ্লাই দিচ্ছেন: নামহীন</span>
@@ -868,13 +913,13 @@
               <input type="email" id="authEmail" class="text-input" maxlength="120" placeholder="you@example.com (খালি রাখা যাবে)" />
             </div>
             <div class="field-group">
-              <label class="field-label" for="authUsername">ইউজারনেম</label>
+              <label class="field-label" for="authUsername">ইউজারনেম (৩–২০ অক্ষর)</label>
               <input type="text" id="authUsername" class="text-input" minlength="3" maxlength="20" placeholder="যেমন: rafi_bd" required />
               <p id="authUserStatus" class="field-status hidden"></p>
             </div>
             <div class="field-group hidden" id="authDisplayGroup">
-              <label class="field-label" for="authDisplayName">ডিসপ্লে নাম (ঐচ্ছিক)</label>
-              <input type="text" id="authDisplayName" class="text-input" maxlength="24" placeholder="যেমন: রাফি" />
+              <label class="field-label" for="authDisplayName">ডিসপ্লে নাম (ঐচ্ছিক, সর্বোচ্চ ২০ অক্ষর)</label>
+              <input type="text" id="authDisplayName" class="text-input" maxlength="20" placeholder="যেমন: রাফি" />
             </div>
             <div class="field-group hidden" id="authAvatarGroup">
               <label class="field-label">প্রোফাইল আইকন</label>
@@ -967,28 +1012,36 @@
 
   <!-- PUBLIC MEMBER PROFILE MODAL (Click any registered author's name/avatar) -->
   <div id="publicProfileModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pubProfName">
-    <div class="modal-card" style="max-width:390px;">
-      <div class="modal-head">
-        <h2>প্রোফাইল</h2>
-        <button type="button" class="modal-close" id="closePubProfBtn" aria-label="Close">&times;</button>
-      </div>
+    <div class="modal-card pub-prof-card" style="max-width:400px;">
+      <button type="button" class="pub-prof-close" id="closePubProfBtn" aria-label="Close">&times;</button>
       <div class="modal-body pub-prof-body">
-        <div class="pub-prof-av" id="pubProfAvatar"></div>
-        <div class="pub-prof-name" id="pubProfName">—</div>
-        <div class="pub-prof-handle" id="pubProfHandle">@user</div>
-        <div class="pub-prof-meta" id="pubProfMeta"></div>
-        <p class="pub-prof-bio hidden" id="pubProfBio"></p>
-        <div class="pub-prof-stats">
-          <div><strong id="pubProfPosts">0</strong><span>পোস্ট</span></div>
-          <div><strong id="pubProfFriends">0</strong><span>বন্ধু</span></div>
+        <div class="pub-prof-banner" id="pubProfBanner">
+          <span class="pub-prof-banner-lbl">প্রোফাইল</span>
         </div>
-        <div class="pub-prof-actions">
-          <button type="button" id="pubProfMsgBtn" class="btn-primary" style="flex:1;">💬 মেসেজ করুন</button>
-          <button type="button" id="pubProfActionBtn" class="btn-outline" style="flex:1;">বন্ধু করুন</button>
-        </div>
-        <div id="pubProfPostsWrap" class="pub-prof-posts-wrap hidden">
-          <div class="pub-prof-posts-head" id="pubProfPostsHead">পোস্টসমূহ</div>
-          <div id="pubProfPostsList" class="pub-prof-posts-list"></div>
+        <div class="pub-prof-content">
+          <div class="pub-prof-av" id="pubProfAvatar"></div>
+          <div class="pub-prof-name" id="pubProfName">—</div>
+          <div class="pub-prof-handle" id="pubProfHandle">@user</div>
+          <div class="pub-prof-meta" id="pubProfMeta"></div>
+          <p class="pub-prof-bio hidden" id="pubProfBio"></p>
+          <div class="pub-prof-stats">
+            <div class="pub-stat-box"><strong id="pubProfPosts">0</strong><span>পোস্ট</span></div>
+            <div class="pub-stat-div" aria-hidden="true"></div>
+            <div class="pub-stat-box"><strong id="pubProfFriends">0</strong><span>বন্ধু</span></div>
+          </div>
+          <div class="pub-prof-actions">
+            <button type="button" id="pubProfMsgBtn" class="btn-primary pub-act-btn" style="flex:1;">💬 মেসেজ</button>
+            <button type="button" id="pubProfActionBtn" class="btn-outline pub-act-btn" style="flex:1;">বন্ধু করুন</button>
+            <button type="button" id="pubProfBlockBtn" class="btn-outline pub-act-btn pub-blk-btn hidden" title="ব্লক অপশন">🚫 ব্লক</button>
+          </div>
+          <div id="pubProfBlockMenu" class="pub-blk-menu hidden">
+            <button type="button" id="pubProfBlkMsgBtn" class="btn-outline sm" style="flex:1;">🔕 শুধু মেসেজ ব্লক</button>
+            <button type="button" id="pubProfBlkFullBtn" class="btn-outline sm" style="flex:1;color:var(--danger);border-color:rgba(239,68,68,0.4);">🚫 ফুল ব্লক</button>
+          </div>
+          <div id="pubProfPostsWrap" class="pub-prof-posts-wrap hidden">
+            <div class="pub-prof-posts-head" id="pubProfPostsHead">পোস্টসমূহ</div>
+            <div id="pubProfPostsList" class="pub-prof-posts-list"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -997,6 +1050,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/app.js?v=61"></script>
+  <script defer src="/app.js?v=62"></script>
 </body>
 </html>
