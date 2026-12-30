@@ -13,7 +13,7 @@
     });
   }
 
-  const CLIENT_APP_VERSION = '57';
+  const CLIENT_APP_VERSION = '59';
   const CLIENT_DEV_ID = (() => {
     const KEY = 'mk_dev_id';
     let id = '';
@@ -1988,12 +1988,19 @@
       } else if (m.relation === 'incoming') {
         btnLabel = lang === 'bn' ? 'অ্যাকসেপ্ট' : 'Accept';
       }
+      const onlineLbl = m.online
+        ? `<em class="m-on-txt" style="font-style:normal;">${lang === 'bn' ? 'অনলাইন' : 'Online'}</em>`
+        : escHtml(lang === 'bn' ? 'অফলাইন' : 'Offline');
+      const citySuffix = m.city ? ` · ${escHtml(m.city)}` : '';
       row.innerHTML = `
         <div class="friend-info" style="cursor:pointer;">
-          <div class="friend-av">${avatarSvg(m.avatar || 'boy')}</div>
+          <div class="friend-av">
+            <div class="friend-av-clip">${avatarSvg(m.avatar || 'boy')}</div>
+            ${m.online ? '<span class="friend-av-dot" aria-hidden="true"></span>' : ''}
+          </div>
           <div class="friend-meta">
             <strong>${escHtml(m.displayName)}</strong>
-            <span><i class="${m.online ? 'dot-on' : 'dot-off'}"></i>${escHtml(subParts.join(' · '))}</span>
+            <span>@${escHtml(m.username)} · ${onlineLbl}${citySuffix}</span>
           </div>
         </div>
         <div class="friend-acts">

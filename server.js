@@ -39,7 +39,7 @@ const VALID_REACTIONS = new Set(['heart', 'hug', 'insight', 'wow']);
 
 const MAX_POSTS = 5000;
 const MAX_COMMENTS_PER_POST = 200;
-const APP_VERSION = '57';
+const APP_VERSION = '59';
 
 // ============================================================
 // PERSISTENT DATA STORAGE

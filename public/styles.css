@@ -1310,9 +1310,78 @@ body.in-chat-view .chat-shell {
   border-bottom: 1px solid var(--border);
 }
 .friend-row:last-child { border-bottom: none; }
-.friend-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.friend-av { width: 38px; height: 38px; border-radius: 50%; overflow: hidden; flex-shrink: 0; }
-.friend-av svg { width: 100%; height: 100%; display: block; }
+.friend-left,
+.friend-info {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+.friend-av {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  overflow: visible;
+  flex-shrink: 0;
+}
+.friend-av-clip {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+}
+.friend-av svg,
+.friend-av img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.friend-av-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 2px solid var(--surface);
+}
+.friend-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.friend-meta strong {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--heading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+.friend-meta span {
+  font-size: 0.76rem;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+.friend-meta .m-on-txt { color: #059669; font-weight: 600; }
+[data-theme="dark"] .friend-meta .m-on-txt { color: #34d399; }
+.friend-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.friend-acts button { white-space: nowrap; }
 .friend-name { font-size: 0.9rem; font-weight: 600; color: var(--heading); }
 .friend-status { font-size: 0.74rem; color: var(--muted); display: flex; align-items: center; gap: 5px; }
 .friend-btns { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
