@@ -1568,97 +1568,100 @@ function buildMixedTrendingFeed(list, feedSeed, seenSet) {
   const adminPinnedReal = list
     .filter((p) => !isDemoPost(p) && Boolean(p.pinned))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  const realPosts = list.filter((p) => !isDemoPost(p) && !p.pinned);
-  const demoPosts = list.filter((p) => isDemoPost(p));
+  const nonPinned = list.filter((p) => !p.pinned);
 
-  const realByRecency = [...realPosts].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  const recencyRank = new Map();
-  realByRecency.forEach((p, idx) => recencyRank.set(p.id, idx));
+  const mixPool = (pool) => {
+    const realPosts = pool.filter((p) => !isDemoPost(p));
+    const demoPosts = pool.filter((p) => isDemoPost(p));
 
-  const freshReal = [...realPosts].sort((a, b) => {
-    const scoreOf = (p) => {
-      const r = recencyRank.get(p.id) || 0;
-      const isSeen = seenSet.has(p.id);
-      const isBrandNew = (nowTs - (p.createdAt || 0)) < 10 * 60 * 1000;
-      if (isBrandNew && !isSeen) return 100000 - r;
-      return Math.max(0, 500 - r * 14) + seedHash(seed, p.id, 1) * 95 - (isSeen ? 280 : 0);
-    };
-    return scoreOf(b) - scoreOf(a);
-  });
+    const realByRecency = [...realPosts].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const recencyRank = new Map();
+    realByRecency.forEach((p, idx) => recencyRank.set(p.id, idx));
 
-  const topReal = [...realPosts].sort((a, b) => {
-    const scoreOf = (p) => {
-      const eng = postEngagement(p);
-      const isSeen = seenSet.has(p.id);
-      return Math.min(eng, 150) * 2.2 + seedHash(seed, p.id, 2) * 65 - (isSeen ? 180 : 0);
-    };
-    return scoreOf(b) - scoreOf(a);
-  });
+    const freshReal = [...realPosts].sort((a, b) => {
+      const scoreOf = (p) => {
+        const r = recencyRank.get(p.id) || 0;
+        const isBrandNew = (nowTs - (p.createdAt || 0)) < 10 * 60 * 1000;
+        if (isBrandNew) return 100000 - r;
+        return Math.max(0, 500 - r * 14) + seedHash(seed, p.id, 1) * 95;
+      };
+      return scoreOf(b) - scoreOf(a);
+    });
 
-  const oldReal = [...realPosts].sort((a, b) => {
-    const scoreOf = (p) => {
-      const r = recencyRank.get(p.id) || 0;
-      const isSeen = seenSet.has(p.id);
-      const bodyLen = Math.min(String(p.body || '').trim().length, 260);
-      const eng = Math.min(postEngagement(p), 80);
-      return (r >= 4 ? 140 : 0) + bodyLen * 0.25 + eng * 1.1 + seedHash(seed, p.id, 3) * 120 - (isSeen ? 220 : 0);
-    };
-    return scoreOf(b) - scoreOf(a);
-  });
+    const topReal = [...realPosts].sort((a, b) => {
+      const scoreOf = (p) => Math.min(postEngagement(p), 150) * 2.2 + seedHash(seed, p.id, 2) * 65;
+      return scoreOf(b) - scoreOf(a);
+    });
 
-  const maxDemoEng = Math.max(1, ...demoPosts.map((p) => postEngagement(p)));
-  const topDemo = [...demoPosts].sort((a, b) => {
-    const scoreOf = (p) => {
-      const normEng = (postEngagement(p) / maxDemoEng) * 45;
-      const isSeen = seenSet.has(p.id);
-      return normEng + seedHash(seed, p.id, 4) * 115 - (isSeen ? 200 : 0);
-    };
-    return scoreOf(b) - scoreOf(a);
-  });
+    const oldReal = [...realPosts].sort((a, b) => {
+      const scoreOf = (p) => {
+        const r = recencyRank.get(p.id) || 0;
+        const bodyLen = Math.min(String(p.body || '').trim().length, 260);
+        const eng = Math.min(postEngagement(p), 80);
+        return (r >= 4 ? 140 : 0) + bodyLen * 0.25 + eng * 1.1 + seedHash(seed, p.id, 3) * 120;
+      };
+      return scoreOf(b) - scoreOf(a);
+    });
 
-  const buckets = { freshReal, topDemo, topReal, oldReal };
-  const cursors = { freshReal: 0, topDemo: 0, topReal: 0, oldReal: 0 };
-  const used = new Set();
-  const result = [];
+    const maxDemoEng = Math.max(1, ...demoPosts.map((p) => postEngagement(p)));
+    const topDemo = [...demoPosts].sort((a, b) => {
+      const scoreOf = (p) => (postEngagement(p) / maxDemoEng) * 45 + seedHash(seed, p.id, 4) * 115;
+      return scoreOf(b) - scoreOf(a);
+    });
 
-  for (const p of adminPinnedReal) {
-    if (!used.has(p.id)) {
-      used.add(p.id);
-      result.push(p);
-    }
-  }
+    const buckets = { freshReal, topDemo, topReal, oldReal };
+    const cursors = { freshReal: 0, topDemo: 0, topReal: 0, oldReal: 0 };
+    const used = new Set();
+    const out = [];
 
-  const takeNext = (name) => {
-    const arr = buckets[name];
-    while (cursors[name] < arr.length) {
-      const cand = arr[cursors[name]++];
-      if (!used.has(cand.id)) {
-        used.add(cand.id);
-        return cand;
+    const takeNext = (name) => {
+      const arr = buckets[name];
+      while (cursors[name] < arr.length) {
+        const cand = arr[cursors[name]++];
+        if (!used.has(cand.id)) {
+          used.add(cand.id);
+          return cand;
+        }
       }
+      return null;
+    };
+
+    const CYCLE = ['freshReal', 'topDemo', 'topReal', 'freshReal', 'oldReal', 'topReal', 'freshReal'];
+    const FALLBACK = ['freshReal', 'topReal', 'oldReal', 'topDemo'];
+    let slot = 0;
+
+    while (out.length < pool.length) {
+      const preferred = CYCLE[slot % CYCLE.length];
+      slot++;
+      let picked = takeNext(preferred);
+      if (!picked) {
+        for (const fb of FALLBACK) {
+          picked = takeNext(fb);
+          if (picked) break;
+        }
+      }
+      if (!picked) break;
+      out.push(picked);
     }
-    return null;
+    return out;
   };
 
-  // Exact repeating mixed cycle:
-  // 1. Fresh New Real -> 2. Top Reaction Demo -> 3. Top Reaction Real -> 4. Fresh New Real
-  // -> 5. Quality Old Real -> 6. Top Reaction/Comment Real -> 7. Fresh New Real -> repeat!
-  const CYCLE = ['freshReal', 'topDemo', 'topReal', 'freshReal', 'oldReal', 'topReal', 'freshReal'];
-  const FALLBACK = ['freshReal', 'topReal', 'oldReal', 'topDemo'];
-  let slot = 0;
+  // Strict 2-tier feed: ALL unseen posts first, seen posts ONLY after unseen posts are exhausted
+  const unseenPool = seenSet && seenSet.size ? nonPinned.filter((p) => !seenSet.has(p.id)) : nonPinned;
+  const seenPool = seenSet && seenSet.size ? nonPinned.filter((p) => seenSet.has(p.id)) : [];
 
-  while (result.length < list.length) {
-    const preferred = CYCLE[slot % CYCLE.length];
-    slot++;
-    let picked = takeNext(preferred);
-    if (!picked) {
-      for (const fb of FALLBACK) {
-        picked = takeNext(fb);
-        if (picked) break;
-      }
-    }
-    if (!picked) break;
-    result.push(picked);
+  const result = [];
+  const added = new Set();
+  for (const p of adminPinnedReal) {
+    if (!added.has(p.id)) { added.add(p.id); result.push(p); }
+  }
+  for (const p of mixPool(unseenPool)) {
+    if (!added.has(p.id)) { added.add(p.id); result.push(p); }
+  }
+  // Shuffle seen posts by seed so if a user finishes all posts, they don't see the exact same repeat order
+  const shuffledSeen = [...seenPool].sort((a, b) => seedHash(seed, b.id, 7) - seedHash(seed, a.id, 7));
+  for (const p of shuffledSeen) {
+    if (!added.has(p.id)) { added.add(p.id); result.push(p); }
   }
 
   return result;
@@ -1691,8 +1694,9 @@ app.get('/api/posts', (req, res) => {
   }
 
   const feedSeed = parseInt(req.query.seed, 10) || 0;
-  const seenParam = String(req.query.seen || '').trim().slice(0, 400);
-  const seenSet = new Set(seenParam ? seenParam.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20) : []);
+  const rawSeenHeader = String((req.headers && req.headers['x-seen-posts']) || '').trim().slice(0, 3600);
+  const seenParam = rawSeenHeader || String(req.query.seen || '').trim().slice(0, 1800);
+  const seenSet = new Set(seenParam ? seenParam.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 200) : []);
 
   let sorted;
   if (tab === 'latest') {

@@ -404,7 +404,10 @@
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
           const pid = entry.target && entry.target.dataset ? entry.target.dataset.postId : '';
-          if (pid) queuePostView(pid);
+          if (pid) {
+            queuePostView(pid);
+            if (typeof markPostSeen === 'function') markPostSeen(pid);
+          }
           postViewObserver.unobserve(entry.target);
         }
       });
@@ -1134,20 +1137,40 @@
   }
 
   const FEED_CACHE_KEY = 'mk_feed_cache_v5';
-  const SEEN_TOP_KEY = 'mk_seen_top_v1';
-  const sessionFeedSeed = Math.floor(Math.random() * 900000) + 100000;
-  let prevSeenTopIds = [];
+  const SEEN_POSTS_KEY = 'mk_seen_posts_v2';
+  let sessionFeedSeed = Math.floor(Math.random() * 900000) + 100000;
+  let seenPostsHistory = [];
   try {
-    const rawSeen = JSON.parse(localStorage.getItem(SEEN_TOP_KEY) || '[]');
-    if (Array.isArray(rawSeen)) prevSeenTopIds = rawSeen.slice(0, 12);
+    const rawSeen = JSON.parse(localStorage.getItem(SEEN_POSTS_KEY) || '[]');
+    if (Array.isArray(rawSeen)) seenPostsHistory = rawSeen.filter(Boolean).slice(0, 200);
   } catch {}
+  let seenSaveTimer = null;
+  function markPostSeen(pid) {
+    if (!pid) return;
+    const idx = seenPostsHistory.indexOf(pid);
+    if (idx === 0) return;
+    if (idx > 0) seenPostsHistory.splice(idx, 1);
+    seenPostsHistory.unshift(pid);
+    if (seenPostsHistory.length > 200) seenPostsHistory.length = 200;
+    if (!seenSaveTimer) {
+      seenSaveTimer = setTimeout(() => {
+        seenSaveTimer = null;
+        try { localStorage.setItem(SEEN_POSTS_KEY, JSON.stringify(seenPostsHistory)); } catch {}
+      }, 600);
+    }
+  }
+  let feedSnapshotSeen = [];
   let isFetchingPosts = false;
   let hasMorePosts = false;
 
   async function fetchPosts(reset = true) {
     if (isFetchingPosts && !reset) return;
     isFetchingPosts = true;
-    if (reset) currentPage = 1;
+    if (reset) {
+      currentPage = 1;
+      sessionFeedSeed = Math.floor(Math.random() * 900000) + 100000;
+      feedSnapshotSeen = seenPostsHistory.slice(0, 180);
+    }
     const isDefaultFeed = reset && activeTab === 'trending' && activeCat === 'all' && !searchQuery;
     const params = new URLSearchParams({
       tab: activeTab,
@@ -1156,12 +1179,13 @@
       page: String(currentPage),
       limit: '12'
     });
+    const fetchHeaders = {};
     if (activeTab === 'trending' || activeTab === 'advice') {
       params.set('seed', String(sessionFeedSeed));
-      if (prevSeenTopIds.length) params.set('seen', prevSeenTopIds.join(','));
+      if (feedSnapshotSeen.length) fetchHeaders['X-Seen-Posts'] = feedSnapshotSeen.join(',');
     }
     try {
-      const res = await fetch(`/api/posts?${params.toString()}`, { cache: 'no-store' });
+      const res = await fetch(`/api/posts?${params.toString()}`, { cache: 'no-store', headers: fetchHeaders });
       const data = await res.json();
       if (!data || !data.ok) return;
       feedFetchedOnce = true;
@@ -1175,7 +1199,6 @@
       if (isDefaultFeed && Array.isArray(data.posts) && data.posts.length) {
         try {
           localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(data.posts));
-          localStorage.setItem(SEEN_TOP_KEY, JSON.stringify(data.posts.slice(0, 10).map((x) => x.id)));
         } catch {}
       }
       renderFeed();
@@ -4486,8 +4509,10 @@
     const isReloadNav = navEntries && navEntries[0] && navEntries[0].type === 'reload';
     if (!isReloadNav) {
       const cachedFeed = JSON.parse(localStorage.getItem(FEED_CACHE_KEY) || 'null');
-      if (Array.isArray(cachedFeed) && cachedFeed.length > 0) {
-        loadedPosts = cachedFeed;
+      const seenSetInit = new Set(seenPostsHistory);
+      const freshCached = Array.isArray(cachedFeed) ? cachedFeed.filter((p) => p && (p.pinned || !seenSetInit.has(p.id))) : [];
+      if (freshCached.length > 0) {
+        loadedPosts = freshCached;
         renderFeed();
       }
     }
