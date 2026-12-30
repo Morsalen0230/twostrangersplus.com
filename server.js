@@ -2421,6 +2421,103 @@ app.get('/api/admin/users', (req, res) => {
   return res.json({ ok: true, total: list.length, users: list.slice(0, 150) });
 });
 
+app.post('/api/admin/users/:username/permaban', (req, res) => {
+  if (!requireAdminPin(req, res)) return;
+  const rawU = String(req.params.username || '').trim().replace(/^@+/, '');
+  const uLower = rawU.toLowerCase();
+  if (!uLower) return res.status(400).json({ error: 'Username required' });
+
+  const user = usersByUsername.get(uLower);
+  const ipHash = user && user.lastIpHash ? String(user.lastIpHash) : '';
+  const ipMask = user && user.lastIpMask ? String(user.lastIpMask) : '';
+  const deviceId = user && user.lastDeviceId ? String(user.lastDeviceId) : '';
+
+  // Also gather any live socket IP/device info for this user
+  const liveSid = onlineByUser.get(uLower);
+  const liveSock = liveSid ? io.sockets.sockets.get(liveSid) : null;
+  const finalIpHash = ipHash || (liveSock && liveSock.data && liveSock.data.ipHash) || '';
+  const finalIpMask = ipMask || (liveSock && liveSock.data && liveSock.data.ipMask) || `@${uLower}`;
+  const finalDevId = deviceId || (liveSock && liveSock.data && liveSock.data.deviceId) || '';
+
+  // Permanent ban (until: 0) on username + IP + Device
+  bannedIps.set(`usr:${uLower}`, { ipHash: `usr:${uLower}`, ipMask: `User @${uLower}`, until: 0 });
+  if (finalIpHash) bannedIps.set(finalIpHash, { ipHash: finalIpHash, ipMask: `${finalIpMask} (@${uLower})`, until: 0 });
+  if (finalDevId) bannedIps.set(`dev:${finalDevId}`, { ipHash: `dev:${finalDevId}`, ipMask: `Device (@${uLower})`, until: 0 });
+  saveBansToDisk(false);
+
+  // Kick live sockets matching username, IP, or device
+  for (const [, s] of io.sockets.sockets) {
+    const matchUser = liveSid && s.id === liveSid;
+    const matchIp = finalIpHash && s && s.data && s.data.ipHash === finalIpHash;
+    const matchDev = finalDevId && s && s.data && s.data.deviceId === finalDevId;
+    if (matchUser || matchIp || matchDev) {
+      try { s.emit('ip_banned'); } catch {}
+      try { s.disconnect(true); } catch {}
+    }
+  }
+
+  // Delete all posts & comments by this user and broadcast removals live
+  let deletedPosts = 0;
+  let deletedComments = 0;
+  const remainingPosts = [];
+  for (const p of posts) {
+    if (!p) continue;
+    if (String(p.ownerUsername || '').toLowerCase() === uLower) {
+      deletedPosts += 1;
+      io.emit('post_removed', { id: p.id });
+      continue;
+    }
+    if (Array.isArray(p.comments) && p.comments.length) {
+      const kept = [];
+      for (const c of p.comments) {
+        if (c && String(c.ownerUsername || '').toLowerCase() === uLower) {
+          deletedComments += 1;
+          io.emit('comment_removed', { postId: p.id, commentId: c.id });
+        } else {
+          kept.push(c);
+        }
+      }
+      if (kept.length !== p.comments.length) p.comments = kept;
+    }
+    remainingPosts.push(p);
+  }
+  if (deletedPosts > 0 || deletedComments > 0) {
+    posts = remainingPosts;
+    savePostsToDisk(false);
+  }
+
+  // Delete custom avatar file, account, sessions, and friend references
+  let deletedAccount = false;
+  if (user) {
+    deleteUserAvatarFile(user.avatar);
+    usersByUsername.delete(uLower);
+    onlineByUser.delete(uLower);
+    for (const [tok, sess] of sessionsByToken.entries()) {
+      if (sess && sess.usernameLower === uLower) sessionsByToken.delete(tok);
+    }
+    for (const other of usersByUsername.values()) {
+      if (Array.isArray(other.friends)) {
+        other.friends = other.friends.filter((f) => f && String(f.username || '').toLowerCase() !== uLower);
+      }
+      if (Array.isArray(other.incomingRequests)) {
+        other.incomingRequests = other.incomingRequests.filter((r) => r && String(r.username || '').toLowerCase() !== uLower);
+      }
+    }
+    saveUsersToDisk(false);
+    deletedAccount = true;
+  }
+
+  return res.json({
+    ok: true,
+    username: rawU,
+    deletedAccount,
+    deletedPosts,
+    deletedComments,
+    bannedIp: Boolean(finalIpHash),
+    bannedDevice: Boolean(finalDevId)
+  });
+});
+
 app.post('/api/admin/settings/approval', (req, res) => {
   if (!requireAdminPin(req, res)) return;
   appSettings.requirePostApproval = Boolean(req.body && req.body.enabled);
@@ -2603,9 +2700,11 @@ app.post('/api/admin/ban', (req, res) => {
   const ipMask = String((req.body && req.body.ipMask) || '').trim() || ipHash;
   const deviceId = String((req.body && req.body.deviceId) || '').trim();
   const username = String((req.body && req.body.username) || '').trim().toLowerCase();
-  const hours = Math.max(1, Math.min(8760, Number((req.body && req.body.hours) || 24)));
+  const isPermanent = Boolean(req.body && (req.body.permanent === true || Number(req.body.hours) === 0));
+  const purgePosts = Boolean(req.body && req.body.purgePosts);
+  const hours = isPermanent ? 0 : Math.max(1, Math.min(8760, Number((req.body && req.body.hours) || 24)));
   if (!ipHash && !deviceId && !username) return res.status(400).json({ error: 'ipHash or deviceId required' });
-  const until = Date.now() + hours * 3600 * 1000;
+  const until = isPermanent ? 0 : (Date.now() + hours * 3600 * 1000);
   if (ipHash) bannedIps.set(ipHash, { ipHash, ipMask, until });
   if (deviceId) bannedIps.set(`dev:${deviceId}`, { ipHash: `dev:${deviceId}`, ipMask: `Device (${ipMask})`, until });
   if (username) bannedIps.set(`usr:${username}`, { ipHash: `usr:${username}`, ipMask: `User @${username}`, until });
@@ -2619,7 +2718,47 @@ app.post('/api/admin/ban', (req, res) => {
       try { s.disconnect(true); } catch {}
     }
   }
-  return res.json({ ok: true });
+  let deletedPosts = 0;
+  let deletedComments = 0;
+  if (purgePosts) {
+    const keptPosts = [];
+    for (const p of posts) {
+      if (!p) continue;
+      const matchP = !p.isAdminPost && (
+        (ipHash && p.ipHash === ipHash) ||
+        (deviceId && p.deviceId === deviceId) ||
+        (username && String(p.ownerUsername || '').toLowerCase() === username)
+      );
+      if (matchP) {
+        deletedPosts += 1;
+        io.emit('post_removed', { id: p.id });
+        continue;
+      }
+      if (Array.isArray(p.comments) && p.comments.length) {
+        const keptCmts = [];
+        for (const c of p.comments) {
+          const matchC = c && !c.isAdminComment && (
+            (ipHash && c.ipHash === ipHash) ||
+            (deviceId && c.deviceId === deviceId) ||
+            (username && String(c.ownerUsername || c.authorUsername || '').toLowerCase() === username)
+          );
+          if (matchC) {
+            deletedComments += 1;
+            io.emit('comment_removed', { postId: p.id, commentId: c.id });
+          } else {
+            keptCmts.push(c);
+          }
+        }
+        if (keptCmts.length !== p.comments.length) p.comments = keptCmts;
+      }
+      keptPosts.push(p);
+    }
+    if (deletedPosts > 0 || deletedComments > 0) {
+      posts = keptPosts;
+      savePostsToDisk(false);
+    }
+  }
+  return res.json({ ok: true, permanent: isPermanent, deletedPosts, deletedComments });
 });
 
 app.post('/api/admin/unban', (req, res) => {
@@ -2774,7 +2913,13 @@ app.post('/api/auth/register', async (req, res) => {
   if (isReservedAdminName(username)) {
     return res.status(400).json({ error: 'Admin বা অফিশিয়াল নাম ইউজারনেম হিসেবে ব্যবহার করা যাবে না।' });
   }
+  if (needsManualReview(username)) {
+    return res.status(400).json({ error: 'ইউজারনেমে অশ্লীল বা অনুপযুক্ত শব্দ ব্যবহার করা যাবে না।' });
+  }
   const lower = username.toLowerCase();
+  if (isIpBanned(`usr:${lower}`)) {
+    return res.status(403).json({ error: 'এই ইউজারনেমটি স্থায়ীভাবে ব্যান করা হয়েছে।' });
+  }
   if (usersByUsername.has(lower)) {
     return res.status(409).json({ error: 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে—অন্য ইউজারনেম দিন।', code: 'USERNAME_TAKEN' });
   }
@@ -2785,6 +2930,9 @@ app.post('/api/auth/register', async (req, res) => {
   if (isReservedAdminName(displayName)) {
     return res.status(400).json({ error: 'Admin বা অফিশিয়াল নাম ডিসপ্লে নাম হিসেবে ব্যবহার করা যাবে না।' });
   }
+  if (needsManualReview(displayName)) {
+    return res.status(400).json({ error: 'নামে অশ্লীল বা অনুপযুক্ত শব্দ ব্যবহার করা যাবে না।' });
+  }
   const avatar = normalizeAvatar(req.body && req.body.avatar, username);
   const salt = crypto.randomBytes(16).toString('hex');
   const passwordHash = await hashPasswordAsync(password, salt);
@@ -2792,7 +2940,12 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(409).json({ error: 'এই ইউজারনেমটি ইতিমধ্যেই নেওয়া হয়েছে—অন্য ইউজারনেম দিন।', code: 'USERNAME_TAKEN' });
   }
   const recoveryCode = generateRecoveryCode();
-  const user = { email, username, displayName, bio: '', city: '', birthYear: null, avatar, salt, passwordHash, recoveryCode, friends: [], createdAt: Date.now() };
+  const regIp = getClientIp(req);
+  const user = {
+    email, username, displayName, bio: '', city: '', birthYear: null, avatar, salt, passwordHash, recoveryCode,
+    friends: [], createdAt: Date.now(),
+    lastIpHash: hashIp(regIp), lastIpMask: maskIp(regIp), lastDeviceId: getDeviceIdFromReq(req)
+  };
   usersByUsername.set(lower, user);
   const token = crypto.randomBytes(32).toString('hex');
   sessionsByToken.set(token, { usernameLower: lower, createdAt: Date.now() });
@@ -2839,6 +2992,11 @@ app.post('/api/auth/login', async (req, res) => {
       code: 'WRONG_PASSWORD'
     });
   }
+  const loginIp = getClientIp(req);
+  user.lastIpHash = hashIp(loginIp);
+  user.lastIpMask = maskIp(loginIp);
+  const loginDev = getDeviceIdFromReq(req);
+  if (loginDev) user.lastDeviceId = loginDev;
   const token = crypto.randomBytes(32).toString('hex');
   sessionsByToken.set(token, { usernameLower: resolvedLower, createdAt: Date.now() });
   saveUsersToDisk(false);
@@ -2863,10 +3021,18 @@ app.post('/api/auth/sync', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const user = getUserByToken(extractBearer(req));
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const syncIp = getClientIp(req);
+  user.lastIpHash = hashIp(syncIp);
+  user.lastIpMask = maskIp(syncIp);
+  const syncDev = getDeviceIdFromReq(req);
+  if (syncDev) user.lastDeviceId = syncDev;
   if (req.body && typeof req.body.displayName === 'string') {
     const cleanDn = stripInvisibleChars(req.body.displayName).slice(0, 24) || user.username;
     if (isReservedAdminName(cleanDn)) {
       return res.status(400).json({ error: 'Admin বা অফিশিয়াল নাম ব্যবহার করা যাবে না।' });
+    }
+    if (needsManualReview(cleanDn)) {
+      return res.status(400).json({ error: 'নামে অশ্লীল বা অনুপযুক্ত শব্দ ব্যবহার করা যাবে না।' });
     }
     user.displayName = cleanDn;
   }
@@ -4226,7 +4392,7 @@ server.listen(PORT, () => {
     }
     let usersChanged = false;
     for (const u of usersByUsername.values()) {
-      if (u && (isReservedAdminName(u.displayName) || isReservedAdminName(u.username))) {
+      if (u && (isReservedAdminName(u.displayName) || isReservedAdminName(u.username) || needsManualReview(u.displayName || ''))) {
         if (u.displayName !== 'namechange') {
           u.displayName = 'namechange';
           renamedCount += 1;

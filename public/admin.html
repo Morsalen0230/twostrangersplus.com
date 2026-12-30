@@ -270,7 +270,7 @@
               ${isPending ? `<button type="button" class="adm-btn approve" data-act="approve">Approve &amp; Publish</button>` : ''}
               <button type="button" class="adm-btn" data-act="pin">${p.pinned ? 'Unpin' : 'Pin'}</button>
               <button type="button" class="adm-btn" data-act="hide">${p.hidden ? 'Unhide' : 'Hide'}</button>
-              ${p.ipHash ? `<button type="button" class="adm-btn danger" data-act="ban">Ban IP (24h)</button>` : ''}
+              ${p.ipHash || p.deviceId ? `<button type="button" class="adm-btn danger" data-act="ban">Ban IP (24h)</button><button type="button" class="adm-btn danger" data-act="permaban-post">☠️ Permanent Ban</button>` : ''}
               <button type="button" class="adm-btn danger" data-act="del">${isPending ? 'Reject & Delete' : 'Delete'}</button>
             </div>`;
           const appBtn = row.querySelector('[data-act="approve"]');
@@ -278,6 +278,27 @@
           row.querySelector('[data-act="pin"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/pin`, { method: 'POST' }); loadAll(true); };
           row.querySelector('[data-act="hide"]').onclick = async () => { await api(`/api/admin/posts/${p.id}/hide`, { method: 'POST' }); loadAll(true); };
           row.querySelector('[data-act="del"]').onclick = async () => { if (confirm('Delete permanently?')) { await api(`/api/admin/posts/${p.id}`, { method: 'DELETE' }); loadAll(true); } };
+          const permPostBtn = row.querySelector('[data-act="permaban-post"]');
+          if (permPostBtn) permPostBtn.onclick = async () => {
+            if (!confirm(`এই ইউজার/অ্যানোনিমাস IP (${p.ipMask || p.ipHash})-কে Permanent Ban করবেন এবং তার সব পোস্ট/কমেন্ট ডিলিট করবেন?`)) return;
+            permPostBtn.disabled = true;
+            permPostBtn.textContent = 'Banning...';
+            try {
+              const r = await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: p.ipHash || '', ipMask: p.ipMask || '', deviceId: p.deviceId || '', username: p.ownerUsername || '', permanent: true, purgePosts: true }) });
+              if (r && r.ok) {
+                permPostBtn.textContent = 'Permabanned ✓';
+                setTimeout(() => loadAll(true), 350);
+              } else {
+                permPostBtn.disabled = false;
+                permPostBtn.textContent = '☠️ Permanent Ban';
+                alert((r && r.error) || 'Permanent ban failed');
+              }
+            } catch {
+              permPostBtn.disabled = false;
+              permPostBtn.textContent = '☠️ Permanent Ban';
+              alert('Network error — please try again.');
+            }
+          };
           const banBtn = row.querySelector('[data-act="ban"]');
           if (banBtn) banBtn.onclick = async () => {
             banBtn.disabled = true;
@@ -369,7 +390,7 @@
                 <div class="adm-row-body" style="background:var(--bg);padding:8px 10px;border-radius:8px;border:1px solid var(--border);">${msgsHtml || esc(r.snippet)}</div>
                 <div class="adm-row-btns">
                   <button type="button" class="adm-btn" style="background:rgba(245,158,11,0.18);color:#fbbf24;border-color:rgba(245,158,11,0.4);" data-act="warn-ip">⚠️ Send Warning</button>
-                  ${r.reportedIpHash ? '<button type="button" class="adm-btn danger" data-act="ban-rep">Ban IP (24h)</button>' : ''}
+                  ${r.reportedIpHash || r.reportedDeviceId ? '<button type="button" class="adm-btn danger" data-act="ban-rep">Ban IP (24h)</button><button type="button" class="adm-btn danger" data-act="permaban-rep">☠️ Permanent Ban</button>' : ''}
                   <button type="button" class="adm-btn" data-act="dismiss-rep">Dismiss</button>
                 </div>`;
               row.querySelector('[data-act="warn-ip"]').onclick = async () => {
@@ -388,6 +409,15 @@
                 bBtn.disabled = true;
                 bBtn.textContent = 'Banning...';
                 await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: r.reportedIpHash, ipMask: r.reportedIpMask, deviceId: r.reportedDeviceId || '', username: r.reportedUsername || '', hours: 24 }) });
+                await api(`/api/admin/chat-reports/${encodeURIComponent(r.id)}/dismiss`, { method: 'POST' });
+                loadAll(true);
+              };
+              const pbRepBtn = row.querySelector('[data-act="permaban-rep"]');
+              if (pbRepBtn) pbRepBtn.onclick = async () => {
+                if (!confirm(`এই IP/ডিভাইস (${r.reportedIpMask || r.reportedIpHash})-কে Permanent Ban করবেন?`)) return;
+                pbRepBtn.disabled = true;
+                pbRepBtn.textContent = 'Banning...';
+                await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: r.reportedIpHash, ipMask: r.reportedIpMask, deviceId: r.reportedDeviceId || '', username: r.reportedUsername || '', permanent: true, purgePosts: true }) });
                 await api(`/api/admin/chat-reports/${encodeURIComponent(r.id)}/dismiss`, { method: 'POST' });
                 loadAll(true);
               };
@@ -424,7 +454,7 @@
                 <div class="adm-row-body">${esc(c.body)}</div>
                 <div class="adm-row-btns">
                   ${isPend ? '<button type="button" class="adm-btn approve" data-act="approve-cmt">Approve Comment</button>' : ''}
-                  ${c.ipHash ? '<button type="button" class="adm-btn danger" data-act="ban-cmt">Ban IP (24h)</button>' : ''}
+                  ${c.ipHash || c.deviceId ? '<button type="button" class="adm-btn danger" data-act="ban-cmt">Ban IP (24h)</button><button type="button" class="adm-btn danger" data-act="permaban-cmt">☠️ Permanent Ban</button>' : ''}
                   <button type="button" class="adm-btn danger" data-act="del-cmt">Delete Comment</button>
                 </div>`;
               const appCBtn = row.querySelector('[data-act="approve-cmt"]');
@@ -450,6 +480,20 @@
                   alert('Network error — please try again.');
                 }
               };
+              const pbCmtBtn = row.querySelector('[data-act="permaban-cmt"]');
+              if (pbCmtBtn) pbCmtBtn.onclick = async () => {
+                if (!confirm(`এই কমেন্টকারীর IP/ডিভাইস (${c.ipMask || c.ipHash})-কে Permanent Ban করবেন এবং তার সব পোস্ট/কমেন্ট ডিলিট করবেন?`)) return;
+                pbCmtBtn.disabled = true;
+                pbCmtBtn.textContent = 'Banning...';
+                try {
+                  await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: c.ipHash, ipMask: c.ipMask, deviceId: c.deviceId || '', username: c.authorUsername || '', permanent: true, purgePosts: true }) });
+                  loadAll(true);
+                } catch {
+                  pbCmtBtn.disabled = false;
+                  pbCmtBtn.textContent = '☠️ Permanent Ban';
+                  alert('Network error — please try again.');
+                }
+              };
               list.appendChild(row);
             });
             return;
@@ -457,19 +501,50 @@
 
           if (filter === 'users') {
             if (moreWrap) moreWrap.classList.add('hidden');
+            const quickBar = document.createElement('div');
+            quickBar.className = 'adm-row';
+            quickBar.style.display = 'flex';
+            quickBar.style.gap = '8px';
+            quickBar.style.alignItems = 'center';
+            quickBar.style.flexWrap = 'wrap';
+            quickBar.innerHTML = `
+              <input type="text" id="permaBanUserInput" class="text-input sm" style="flex:1;min-width:180px;" placeholder="Permanent Ban &amp; Delete করতে @username লিখুন (যেমন: Ak_Amin_RAFI)" />
+              <button type="button" id="permaBanUserBtn" class="adm-btn danger">☠️ Permanent Ban &amp; Delete</button>`;
+            list.appendChild(quickBar);
+            const runPermaBan = async (uname) => {
+              const clean = String(uname || '').trim().replace(/^@+/, '');
+              if (!clean) return;
+              if (!confirm(`@${clean}-কে Permanent Ban + Account/Photo/Posts সব ডিলিট করবেন?`)) return;
+              const r = await api(`/api/admin/users/${encodeURIComponent(clean)}/permaban`, { method: 'POST' });
+              if (r && r.ok) {
+                alert(`@${clean} Permanently Banned & Deleted! (Posts: ${r.deletedPosts || 0}, Comments: ${r.deletedComments || 0})`);
+                loadAll(true);
+              } else {
+                alert((r && r.error) || 'Failed');
+              }
+            };
+            quickBar.querySelector('#permaBanUserBtn').onclick = () => runPermaBan(quickBar.querySelector('#permaBanUserInput').value);
+
             const uData = await api(`/api/admin/users?q=${encodeURIComponent($('admSearch').value.trim())}`);
             const users = uData.users || [];
             if (!users.length) {
-              list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;">No registered users yet.</div>';
+              const emp = document.createElement('div');
+              emp.style.cssText = 'text-align:center;padding:32px;color:var(--muted);font-size:0.88rem;';
+              emp.textContent = 'No registered users found.';
+              list.appendChild(emp);
               return;
             }
             users.forEach((u) => {
               const row = document.createElement('div');
               row.className = 'adm-row';
               const joined = u.createdAt ? new Date(u.createdAt).toLocaleString() : '—';
+              const avHtml = u.avatar && String(u.avatar).startsWith('/avatars/')
+                ? `<img src="${esc(u.avatar)}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:6px;border:1px solid var(--border);" />`
+                : '';
               row.innerHTML = `
                 <div class="adm-row-top">
                   <span>
+                    ${avHtml}
                     <span class="adm-badge ${u.online ? 'approved' : 'pending'}">${u.online ? 'Online' : 'Offline'}</span>
                     <strong>${esc(u.displayName)}</strong> (@${esc(u.username)})
                     ${u.city ? `· ${esc(u.city)}` : ''}
@@ -478,7 +553,11 @@
                   </span>
                   <span>Joined: ${esc(joined)}</span>
                 </div>
-                ${u.email ? `<div style="font-size:0.78rem;color:var(--muted);">Email: ${esc(u.email)}</div>` : ''}`;
+                ${u.email ? `<div style="font-size:0.78rem;color:var(--muted);">Email: ${esc(u.email)}</div>` : ''}
+                <div class="adm-row-btns">
+                  <button type="button" class="adm-btn danger" data-act="permaban-user">☠️ Permanent Ban &amp; Delete</button>
+                </div>`;
+              row.querySelector('[data-act="permaban-user"]').onclick = () => runPermaBan(u.username);
               list.appendChild(row);
             });
             return;
@@ -522,6 +601,7 @@
                   <button type="button" class="adm-btn approve" data-act="set-custom">Set</button>
                   ${curMin >= 2 ? `<button type="button" class="adm-btn" data-cd="1">Reset (1m)</button>` : ''}
                   <button type="button" class="adm-btn danger" data-act="ban-ip">Ban IP (24h)</button>
+                  <button type="button" class="adm-btn danger" data-act="permaban-ip">☠️ Permanent Ban</button>
                 </div>`;
               const applyCooldown = async (mins) => {
                 await api('/api/admin/ip-cooldown', {
@@ -540,6 +620,11 @@
               };
               row.querySelector('[data-act="ban-ip"]').onclick = async () => {
                 await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: it.ipHash, ipMask: it.ipMask, hours: 24 }) });
+                loadAll(true);
+              };
+              row.querySelector('[data-act="permaban-ip"]').onclick = async () => {
+                if (!confirm(`IP ${it.ipMask}-কে Permanent Ban করবেন এবং তার সব পোস্ট/কমেন্ট ডিলিট করবেন?`)) return;
+                await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ ipHash: it.ipHash, ipMask: it.ipMask, permanent: true, purgePosts: true }) });
                 loadAll(true);
               };
               list.appendChild(row);
