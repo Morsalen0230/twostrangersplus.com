@@ -231,13 +231,13 @@ function addChatReport(entry) {
 }
 function detectChatSpamOrBot(text, recentTexts) {
   const low = String(text || '').toLowerCase();
-  if (/farabi[\s'’`._-]*s?[\s._-]*bot|bot\s+here|fariya.*(http|www\.|\.com|\.xyz|t\.me|wa\.me)/i.test(low)) {
+  if (/farabi[\s'’`._-]*s?[\s._-]*bot|bot\s+here|fariyasx|fariya[\s._-]*sx|fariya.*(room|http|www\.|\.com|\.xyz|\.dev|\.app|pages\.dev|t\.me|wa\.me)/i.test(low)) {
     return { reason: 'Blocked Bot Spam (Farabi/Fariya pattern)', blockDelivery: true };
   }
   if (/(pornhub|xvideos|xnxx|xhamster|redtube|onlyfans|brazzers|xnnx|porn\s*link|18\+\s*link|deshi\s*video\s*link)/i.test(low)) {
     return { reason: 'Blocked Porn / Adult Link in Chat', blockDelivery: true };
   }
-  if (/(https?:\/\/|www\.|t\.me\/|wa\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|[a-z0-9-]+\.(com|net|org|xyz|top|site|click|shop|vip|xxx|sex|porn|live|website|online|info|me|io|tv)\b)/i.test(low) && !low.includes('twostrangersplus.com')) {
+  if (/(https?:\/\/|www\.|t\.me\/|wa\.me\/|bit\.ly\/|tinyurl\.com\/|youtu\.be\/|pages\.dev|workers\.dev|vercel\.app|netlify\.app|web\.app|[a-z0-9-]+\.(com|net|org|xyz|top|site|click|shop|vip|xxx|sex|porn|live|website|online|info|me|io|tv|dev|app)\b)/i.test(low) && !low.includes('twostrangersplus.com')) {
     return { reason: 'Blocked External / Spam Link in Chat', blockDelivery: true };
   }
   if (Array.isArray(recentTexts) && text.length >= 8) {
@@ -1155,18 +1155,25 @@ function applyTripleBan({ ipHash, ipMask, deviceId, username, hours = 24 }) {
 }
 
 function recordOffenderReportAndAutoBan({ ipHash, ipMask, deviceId, username }) {
-  const key = deviceId ? `dev:${deviceId}` : (ipHash || (username ? `usr:${String(username).toLowerCase()}` : ''));
-  if (!key) return false;
+  const keys = [];
+  if (deviceId) keys.push(`dev:${deviceId}`);
+  if (ipHash) keys.push(`ip:${ipHash}`);
+  if (username) keys.push(`usr:${String(username).toLowerCase()}`);
+  if (!keys.length) return false;
   const now = Date.now();
-  let rec = offenderReportsMap.get(key);
-  if (!rec || now - rec.firstAt > 24 * 3600 * 1000) {
-    rec = { count: 0, firstAt: now };
+  let hit = false;
+  for (const key of keys) {
+    let rec = offenderReportsMap.get(key);
+    if (!rec || now - rec.firstAt > 24 * 3600 * 1000) {
+      rec = { count: 0, firstAt: now };
+    }
+    rec.count += 1;
+    offenderReportsMap.set(key, rec);
+    if (rec.count >= 3) hit = true;
   }
-  rec.count += 1;
-  offenderReportsMap.set(key, rec);
   if (offenderReportsMap.size > 10000) offenderReportsMap.clear();
-  if (rec.count >= 3) {
-    offenderReportsMap.delete(key);
+  if (hit) {
+    for (const key of keys) offenderReportsMap.delete(key);
     applyTripleBan({ ipHash, ipMask, deviceId, username, hours: 24 });
     return true;
   }
@@ -1236,7 +1243,7 @@ const AUTO_HOLD_OBFUSCATED_RE = /\b(s[*._@$3!]{1,3}x|f[*._@$u!]{1,3}c?k|p[*._@$0
 const AUTO_HOLD_SOLICIT_RE = /(18\s*\+|21\s*\+|dirty\s*(?:chat|talk|fun|mind|minded|story|game|roleplay)|dark\s*(?:chat|talk|fun|fantasy)|adult\s*(?:chat|fun|talk|girl|gril|boy|woman|man|story|friend|content|video|pic)|hot\s*(?:girl|gril|boy|chat|call|pic|pics|photo|photos|video|videos|talk|story|aunty|bhabi|vabi|mom)|private\s*(?:photo|photos|pic|pics|video|videos|chat|fun|part|parts|show)|secret\s*(?:photo|photos|pic|pics|video|videos|fun|meet)|(?:pic|pics|photo|photos|video|videos|chobi|nude)\s*(?:exchange|swap|share|trading|trade|daw|dao|send)|share\s*(?:private|hot|nude|secret)\s*(?:photo|photos|pic|pics|video|videos)|no\s*face\s*reveal|without\s*face|face\s*reveal\s*chara|body\s*show|show\s*(?:body|me|ur|your)|live\s*show|cam\s*show|video\s*call|vc\s*(?:kor|korbo|fun|girl|gril|available|paid)|room\s*date|hotel\s*date|real\s*meet|night\s*(?:fun|stand|partner|chat)|midnight\s*fun|late\s*night\s*fun|one\s*night\s*stand|make\s*out|hook\s*up|friends?\s*with\s*benefits|paid\s*(?:fun|service|vc|chat|meet|girl)|sugar\s*(?:daddy|baby|mommy)|happy\s*ending|body\s*massage|jerk\s*off|beat\s*off|rub\s*one\s*out|suck\s*(?:me|my|it)|lick\s*(?:me|my|it)|ride\s*(?:me|my)|kiss\s*me|choke\s*me|eat\s*(?:me|my)\s*out|turned\s*on|so\s*(?:wet|hard|horny)|get\s*me\s*(?:wet|hard|off)|sharirik\s*(?:chahida|somporko|sukh|milon)|voice\s*(?:sex|fun|moan)|role\s*play\s*(?:sex|dirty|adult)|need\s+(?:a\s+)?(?:18\+?\s*|hot\s*|adult\s*|hrny\s*|horny\s*|naughty\s*|dirty\s*)?(?:gir[ls]{1,3}|gril[s]?|bhabi|aunty)|looking\s+for\s+(?:a\s+)?(?:18\+?\s*|hot\s*|adult\s*|hrny\s*|horny\s*|naughty\s*|dirty\s*)?(?:gir[ls]{1,3}|gril[s]?|bhabi|aunty)|find\s+(?:a\s+)?(?:18\+?\s*|hot\s*|adult\s*|hrny\s*|horny\s*|naughty\s*)?(?:gir[ls]{1,3}|gril[s]?|bhabi|aunty)|any\s+(?:hot|horny|hrny|adult|naughty|dirty)\s+(?:girl|gril|boy|female|male|bhabi|aunty))/i;
 
 const PHONE_RE = /(?:\+?88[\s.-]?)?01[3-9]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b(?:\+?\d[\s.-]?){10,14}\b/;
-const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*)/i;
+const LINK_RE = /(https?:\/\/[^\s]+|\bwww\.[^\s]+|\b(?:t\.me|wa\.me|bit\.ly|tinyurl\.com|instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/[^\s]*|\b[a-z0-9-]+\.(?:pages\.dev|workers\.dev|vercel\.app|netlify\.app|web\.app)\b|fariyasx)/i;
 
 const AUTO_HOLD_BANGLA_STEM_RE = /(চুদা|চুদি|চোদা|চোদি|চুদে|চোদনা|চোদন|চুদ|চোদ|চূদ|ঠাপা|ঠাপি|ঠাপ|মাদারচোদ|বাইনচোদ|বোকাচোদা|মাগি|মাগী|খানকি|খানকী|ভোদা|ভুদা|গুদের|গুদ|বাঁড়া|বাড়া|বালের|ধোন|রান্ডি|রাণ্ডি|বেশ্যা|সাওয়া|শাওয়া|শালার|হারামি|হারামজাদা|কুত্তার|শুয়োর|শুওর|হিজলা|হিজড়া|হিলাই|হিলাও|পর্ণ|সেক্স|ন্যুড|পুটকি|দুদু|গোপনাঙ্গ|সুডোল|যৌনাঙ্গ|পুরুষাঙ্গ|স্তন)/;
 const AUTO_HOLD_BANGLISH_STEM_RE = /(chuda|chudi|choda|chodi|chude|chodna|madarchod|maderchod|bainchod|behenchod|bokachoda|bokaachoda|khanki|khanky|bhoda|voda|buda|guder|baler|randi|beshya|harami|haramjada|kuttar|shuor|hijla|hijra|hilai|hilao|putki|bhosdike|chutiya|lauda|gaand|randwa|apu\s*need|come\s*to\s*inb?o?x|\binbx\b)/i;
@@ -2071,13 +2078,23 @@ app.post('/api/posts/:postId/comments/:commentId/report', (req, res) => {
   if (!comment) return res.status(404).json({ error: 'Comment not found.' });
   comment.reports = (Number(comment.reports) || 0) + 1;
   postsDirty = true;
-  const autoBanned = recordOffenderReportAndAutoBan({
+  let autoBanned = recordOffenderReportAndAutoBan({
     ipHash: comment.ipHash || '',
     ipMask: comment.ipMask || '',
     deviceId: comment.deviceId || '',
     username: comment.authorUsername || ''
   });
   if (comment.reports >= 3) {
+    if (!autoBanned && !comment.isAdminComment) {
+      applyTripleBan({
+        ipHash: comment.ipHash || '',
+        ipMask: comment.ipMask || '',
+        deviceId: comment.deviceId || '',
+        username: comment.authorUsername || '',
+        hours: 24
+      });
+      autoBanned = true;
+    }
     const idx = post.comments.findIndex((c) => c && c.id === comment.id);
     if (idx !== -1) {
       post.comments.splice(idx, 1);
@@ -2098,13 +2115,22 @@ app.post('/api/posts/:id/report', (req, res) => {
   if (!post) return res.status(404).json({ error: 'Post not found.' });
   post.reports = (Number(post.reports) || 0) + 1;
   if (!post.isAdminPost) {
-    recordOffenderReportAndAutoBan({
+    const autoBanned = recordOffenderReportAndAutoBan({
       ipHash: post.ipHash || '',
       ipMask: post.ipMask || '',
       deviceId: post.deviceId || '',
       username: post.ownerUsername || ''
     });
     if (post.reports >= 3) {
+      if (!autoBanned) {
+        applyTripleBan({
+          ipHash: post.ipHash || '',
+          ipMask: post.ipMask || '',
+          deviceId: post.deviceId || '',
+          username: post.ownerUsername || '',
+          hours: 24
+        });
+      }
       post.hidden = true;
       io.emit('post_removed', { id: post.id });
     }
