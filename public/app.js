@@ -892,6 +892,31 @@
   function escHtml(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
+  const COVER_GRADIENTS = [
+    'radial-gradient(circle at 82% 20%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #064e3b 0%, #059669 52%, #14b8a6 100%)',
+    'radial-gradient(circle at 80% 22%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #1e1b4b 0%, #4338ca 52%, #8b5cf6 100%)',
+    'radial-gradient(circle at 78% 24%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #881337 0%, #e11d48 52%, #fb7185 100%)',
+    'radial-gradient(circle at 82% 20%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #0c4a6e 0%, #0284c7 52%, #38bdf8 100%)',
+    'radial-gradient(circle at 80% 25%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #78350f 0%, #d97706 52%, #f59e0b 100%)',
+    'radial-gradient(circle at 82% 22%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #4a044e 0%, #a21caf 52%, #e879f9 100%)',
+    'radial-gradient(circle at 78% 20%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #134e4a 0%, #0d9488 52%, #2dd4bf 100%)',
+    'radial-gradient(circle at 82% 22%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #1e3a8a 0%, #2563eb 52%, #60a5fa 100%)',
+    'radial-gradient(circle at 80% 24%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #7c2d12 0%, #ea580c 52%, #fb923c 100%)',
+    'radial-gradient(circle at 82% 20%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #3b0764 0%, #7e22ce 52%, #c084fc 100%)',
+    'radial-gradient(circle at 78% 22%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #14532d 0%, #16a34a 52%, #4ade80 100%)',
+    'radial-gradient(circle at 80% 20%, rgba(255,255,255,0.22), transparent 46%), linear-gradient(135deg, #0f172a 0%, #334155 52%, #64748b 100%)'
+  ];
+  function getUserCoverBg(coverUrl, username) {
+    if (coverUrl && String(coverUrl).startsWith('/avatars/')) return `url("${coverUrl}")`;
+    const key = String(username || 'user').toLowerCase();
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i += 1) {
+      h ^= key.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return COVER_GRADIENTS[h % COVER_GRADIENTS.length];
+  }
+
   function avatarSvg(kind) {
     if (typeof kind === 'string' && (kind.startsWith('/avatars/') || kind.startsWith('data:image/'))) {
       return `<img src="${escHtml(kind)}" alt="Avatar" class="avatar-photo" loading="lazy" decoding="async" />`;
@@ -2611,10 +2636,11 @@
       if (el.userChipAvatar) el.userChipAvatar.innerHTML = avatarSvg(currentUser.avatar);
       if (el.userChipName) el.userChipName.textContent = currentUser.displayName || currentUser.username;
       if (el.profileAvatar) el.profileAvatar.innerHTML = avatarSvg(currentUser.avatar);
-      const myCov = currentUser.cover && String(currentUser.cover).startsWith('/avatars/') ? `url("${currentUser.cover}")` : '';
-      if (el.profileHeadCover) el.profileHeadCover.style.backgroundImage = myCov;
-      if (el.settingsCoverPreview) el.settingsCoverPreview.style.backgroundImage = myCov;
-      if (el.clearCoverBtn) el.clearCoverBtn.classList.toggle('hidden', !myCov);
+      const hasCustomCov = Boolean(currentUser.cover && String(currentUser.cover).startsWith('/avatars/'));
+      const myCovBg = getUserCoverBg(currentUser.cover, currentUser.username);
+      if (el.profileHeadCover) el.profileHeadCover.style.backgroundImage = myCovBg;
+      if (el.settingsCoverPreview) el.settingsCoverPreview.style.backgroundImage = myCovBg;
+      if (el.clearCoverBtn) el.clearCoverBtn.classList.toggle('hidden', !hasCustomCov);
       if (el.profileDisplayName) el.profileDisplayName.textContent = currentUser.displayName || currentUser.username;
       if (el.friendsProfileSub) {
         el.friendsProfileSub.textContent = currentUser.email
@@ -2918,7 +2944,7 @@
       activePubRelation = data.relation || 'none';
       activePubBlockMode = data.blockMode || '';
       if (el.pubProfBanner) {
-        el.pubProfBanner.style.backgroundImage = p.cover && String(p.cover).startsWith('/avatars/') ? `url("${p.cover}")` : '';
+        el.pubProfBanner.style.backgroundImage = getUserCoverBg(p.cover, p.username);
       }
       if (el.pubProfAvatar) el.pubProfAvatar.innerHTML = avatarSvg(p.avatar);
       if (el.pubProfName) el.pubProfName.textContent = p.displayName || p.username;
